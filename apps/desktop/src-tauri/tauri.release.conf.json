@@ -1,0 +1,25 @@
+{
+  "bundle": {
+    "externalBin": [
+      "binaries/sdown",
+      "binaries/ffmpeg",
+      "binaries/ffprobe",
+      "binaries/deno",
+      "binaries/N_m3u8DL-RE",
+      "binaries/BBDown",
+      "binaries/whisper-cli"
+    ],
+    "resources": {
+      "../../../LICENSE": "LICENSE",
+      "../../../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md",
+      "../../../extension/": "extension/",
+      "../../../licenses/": "licenses/",
+      "binaries/yt-dlp/": "yt-dlp/",
+      "binaries/gallery-dl/": "gallery-dl/"
+    },
+    "macOS": {
+      "signingIdentity": "-",
+      "hardenedRuntime": false
+    }
+  }
+}

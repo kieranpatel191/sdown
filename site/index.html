@@ -1,0 +1,1252 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-release="0.3.0">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>sdown v0.3.0 · 本地音视频获取、台词检索与 AI 拉片工作台</title>
+<meta name="description" content="sdown v0.3.0：本地优先的 macOS 音视频获取与创作工作台。支持 1500+ 站点与微信视频号/小红书无水印解流、Metal Whisper 静默建库与 FTS5 台词秒搜、16:9 双语字幕硬件压制，以及本机 ACP 三模态路由驱动的 7 大电影级 AI 拉片角色。">
+<link rel="icon" type="image/svg+xml" href="assets/sdown-icon.svg">
+<link rel="icon" type="image/png" href="assets/sdown-icon-128.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@200..700&family=JetBrains+Mono:wght@400..700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap">
+<style>
+/* 瑞士国际主义设计系统 · IKB 克莱因蓝 (#002FA7) · 直角、无阴影、无渐变、单一锚点色 */
+:root{
+  --paper:#fafaf8; --paper-2:#f0f0ee; --grey-2:#d4d4d2; --ink:#0a0a0a;
+  --accent:#002FA7; --accent-on:#ffffff; --accent-ink:#002FA7; --accent-bright:#6F8EFF; --accent-soft:#d5deef;
+  --text-primary:#0a0a0a; --text-body:#252524; --text-secondary:#525252; --text-helper:#737373;
+  --line:#d4d4d2; --num-ghost:#e6e6e3;
+  --sans:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Noto Sans SC',sans-serif;
+  --mono:'JetBrains Mono',ui-monospace,'SF Mono',Menlo,'PingFang SC',monospace;
+  --wrap:1200px; --gut:80px; --ease:cubic-bezier(.22,1,.36,1);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+body{background:var(--paper);color:var(--text-body);font-family:var(--sans);font-size:17px;line-height:1.8;-webkit-font-smoothing:antialiased}
+:lang(zh){line-break:strict;text-spacing-trim:normal}
+a{color:inherit}
+img,svg{display:block;max-width:100%}
+.wrap{max-width:calc(var(--wrap) + var(--gut)*2);margin:0 auto;padding:0 var(--gut)}
+.mono{font-family:var(--mono);font-size:13px;letter-spacing:.12em;text-transform:uppercase;font-weight:500}
+.tnum{font-variant-numeric:tabular-nums;font-feature-settings:"tnum"}
+.nw{white-space:nowrap}
+
+/* ---------- 顶栏 ---------- */
+.bar{position:fixed;inset:0 0 auto 0;z-index:50;height:64px;display:flex;align-items:center;transition:background .3s,color .3s,border-color .3s;border-bottom:1px solid transparent}
+.bar .wrap{width:100%;display:flex;align-items:center;justify-content:space-between;gap:24px}
+.bar .brand{display:flex;align-items:center;gap:12px;text-decoration:none;font-weight:600;letter-spacing:-.02em;font-size:18px}
+.bar .brand img{width:28px;height:28px;flex:none}
+.bar .brand small{font:500 12px var(--mono);letter-spacing:.1em;opacity:.7;margin-left:2px}
+.bar nav{display:flex;align-items:center;gap:28px}
+.bar nav a{text-decoration:none;font-size:15px;opacity:.82;transition:opacity .2s}
+.bar nav a:hover{opacity:1}
+.bar .cta{padding:8px 18px;background:var(--accent);color:var(--accent-on);opacity:1!important;font-weight:500}
+.bar.on-dark{color:#fff}
+.bar.on-dark .cta{background:#fff;color:var(--accent)}
+.bar.on-dark .cta:hover{background:var(--ink);color:#fff}
+.bar.on-light{background:rgba(250,250,248,.94);color:var(--ink);border-bottom-color:var(--line);backdrop-filter:saturate(1.4) blur(8px)}
+.bar.on-light .cta:hover{background:var(--ink);color:#fff}
+
+/* ---------- 首屏：3D 爆炸架构图（滚动合拢） ---------- */
+#hero{position:relative;height:190vh;background:var(--accent);color:#fff}
+.hero-stick{position:sticky;top:0;height:100vh;min-height:660px;overflow:hidden}
+.hero-dots{position:absolute;inset:0;background-image:radial-gradient(rgba(255,255,255,.15) 1px,transparent 1.2px);background-size:22px 22px;pointer-events:none}
+.hero-grid{position:relative;height:100%;display:grid;grid-template-columns:minmax(0,5.2fr) minmax(0,6.8fr);align-items:center;gap:36px;padding-top:64px}
+.hero-copy{display:flex;flex-direction:column;gap:24px;z-index:2}
+.hero-copy .mono{color:rgba(255,255,255,.74)}
+.hero-copy h1{font-weight:300;font-size:clamp(40px,4.9vw,78px);line-height:1.1;letter-spacing:-.025em}
+.hero-copy h1 b{font-weight:500}
+.hero-lead{font-size:clamp(16px,1.25vw,19px);line-height:1.75;color:rgba(255,255,255,.86);max-width:32em}
+.hero-stage{position:relative;height:2.1em;font-family:var(--mono);font-size:13px;letter-spacing:.04em;color:#fff;border-left:2px solid #fff;padding-left:14px;display:flex;align-items:center}
+.hero-stage span{position:absolute;left:14px;right:0;opacity:0;transform:translateY(6px);transition:opacity .4s,transform .4s var(--ease)}
+.hero-stage span.on{opacity:1;transform:none}
+.btns{display:flex;flex-wrap:wrap;gap:12px}
+.btn{display:inline-flex;align-items:center;gap:10px;padding:14px 22px;font:500 15px/1 var(--sans);border:1px solid currentColor;background:transparent;color:inherit;text-decoration:none;cursor:pointer;border-radius:0;transition:background .2s,color .2s,border-color .2s}
+.btn svg{width:17px;height:17px;flex:none}
+.btn.white{background:#fff;color:var(--accent);border-color:#fff}
+.btn.white:hover{background:var(--ink);color:#fff;border-color:var(--ink)}
+.btn.ghost:hover{background:#fff;color:var(--accent)}
+.btn.blue{background:var(--accent);color:#fff;border-color:var(--accent)}
+.btn.blue:hover{background:var(--ink);border-color:var(--ink)}
+.btn.line{color:var(--ink)}
+.btn.line:hover{background:var(--ink);color:#fff}
+.btn.done{background:var(--ink)!important;color:#fff!important;border-color:var(--ink)!important}
+.hero-meta{color:rgba(255,255,255,.68);font-size:12px}
+.hero-art{position:relative;height:min(78vh,740px);align-self:center;margin-right:calc(-1 * max(var(--gut), (100vw - var(--wrap)) / 2))}
+#pkg3d{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:pan-y}
+.tag3d{position:absolute;left:0;top:0;opacity:0;white-space:nowrap;font-family:var(--mono);font-size:12px;letter-spacing:.06em;line-height:17px;color:#fff;pointer-events:none}
+.tag3d em{display:block;font-style:normal;color:rgba(255,255,255,.64);font-size:11px}
+.tag3d.pkg{background:#fff;color:var(--accent);padding:3px 10px;font-weight:600}
+.legend{position:absolute;left:0;right:0;bottom:0;display:none;gap:14px;white-space:nowrap;justify-content:center;font-family:var(--mono);font-size:11px;letter-spacing:.04em;color:rgba(255,255,255,.78)}
+.legend i{display:inline-block;width:10px;height:10px;border:1px solid #fff;margin-right:6px;vertical-align:-1px}
+.legend i.s{background:#fff}
+.scroll-hint{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);color:rgba(255,255,255,.66);display:flex;flex-direction:column;align-items:center;gap:8px;font-size:12px}
+.scroll-hint b{display:block;width:1px;height:32px;background:rgba(255,255,255,.5);animation:hint 2.2s var(--ease) infinite;transform-origin:top}
+@keyframes hint{0%{transform:scaleY(0)}50%{transform:scaleY(1)}100%{transform:scaleY(1);opacity:0}}
+
+/* ---------- 通用区块 ---------- */
+section.blk{padding:120px 0}
+.sec-head{display:grid;grid-template-columns:180px minmax(0,1fr);align-items:baseline;margin-bottom:52px}
+.sec-num{font-weight:800;font-size:56px;line-height:1;color:var(--num-ghost);letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.sec-head .mono{color:var(--accent-ink);display:block;margin-bottom:12px}
+.sec-head h2{font-weight:300;font-size:clamp(30px,3.8vw,52px);line-height:1.22;letter-spacing:-.015em;color:var(--text-primary)}
+.sec-body{margin-left:180px}
+.lede{max-width:38em;font-size:18px;color:var(--text-secondary)}
+.reveal{opacity:0;transform:translateY(18px);transition:opacity .75s var(--ease),transform .75s var(--ease)}
+.reveal.in{opacity:1;transform:none}
+
+/* ---------- KPI 数字条 ---------- */
+.nums{display:grid;grid-template-columns:repeat(4,1fr);gap:2px;background:var(--paper)}
+.num{background:var(--paper-2);padding:36px 28px 30px;display:flex;flex-direction:column;gap:10px;min-height:230px}
+.num b{font-weight:200;font-size:clamp(50px,5.8vw,86px);line-height:.95;letter-spacing:-.04em;color:var(--text-primary);font-variant-numeric:tabular-nums}
+.num b small{font-size:.36em;font-weight:400;letter-spacing:0;margin-left:4px}
+.num span{font-size:17px;font-weight:500;color:var(--text-primary)}
+.num p{font-size:14px;line-height:1.65;color:var(--text-secondary);margin-top:auto}
+.num.hl{background:var(--accent);color:#fff}
+.num.hl b,.num.hl span{color:#fff}
+.num.hl p{color:rgba(255,255,255,.82)}
+
+/* ---------- 墨色陈述 ---------- */
+.statement{background:var(--ink);color:#fff;padding:132px 0}
+.statement h2{font-weight:300;font-size:clamp(34px,4.8vw,74px);line-height:1.18;letter-spacing:-.02em}
+.statement h2 b{font-weight:500;color:#fff}
+.statement p{margin-top:36px;max-width:38em;color:rgba(255,255,255,.78);font-size:18px;line-height:1.85}
+.statement .mono{color:var(--accent-bright);display:block;margin-bottom:24px}
+
+/* ---------- 四大核心工作台 ---------- */
+.ws-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px}
+.ws-card{background:var(--paper-2);padding:36px 34px 34px;display:flex;flex-direction:column;gap:22px}
+.ws-card.hl{background:var(--ink);color:#fff}
+.ws-head{display:flex;justify-content:space-between;align-items:baseline;gap:16px}
+.ws-head .mono{font-size:12px;color:var(--accent-ink)}
+.ws-card.hl .ws-head .mono{color:var(--accent-bright)}
+.ws-route{font-family:var(--mono);font-size:12px;letter-spacing:.04em;color:var(--text-helper);border:1px solid var(--line);padding:2px 8px}
+.ws-card.hl .ws-route{color:rgba(255,255,255,.7);border-color:rgba(255,255,255,.22)}
+.ws-diag{background:var(--paper);border:1px solid var(--line);padding:18px;aspect-ratio:16/7;display:flex;align-items:center;justify-content:center}
+.ws-card.hl .ws-diag{background:#121318;border-color:rgba(255,255,255,.16)}
+.ws-diag svg{width:100%;height:100%}
+.ws-card h3{font-weight:500;font-size:24px;line-height:1.3;color:var(--text-primary)}
+.ws-card.hl h3{color:#fff}
+.ws-card > p{font-size:15px;line-height:1.75;color:var(--text-secondary)}
+.ws-card.hl > p{color:rgba(255,255,255,.76)}
+.ws-list{list-style:none;margin-top:auto;border-top:1px solid var(--line);padding-top:16px;display:grid;gap:8px}
+.ws-card.hl .ws-list{border-top-color:rgba(255,255,255,.16)}
+.ws-list li{font-size:14px;line-height:1.6;color:var(--text-body);padding-left:18px;position:relative}
+.ws-card.hl .ws-list li{color:rgba(255,255,255,.86)}
+.ws-list li::before{content:"";position:absolute;left:0;top:9px;width:6px;height:6px;background:var(--accent)}
+.ws-card.hl .ws-list li::before{background:var(--accent-bright)}
+
+/* ---------- 三模态 ACP 路由 ---------- */
+.layers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px}
+.layer{background:var(--paper-2);padding:34px 30px;min-height:320px;display:flex;flex-direction:column}
+.layer .mono{font-size:12px;color:var(--text-helper)}
+.layer h3{font-weight:300;font-size:32px;line-height:1.2;margin-top:34px;color:var(--text-primary)}
+.layer p{font-size:15px;line-height:1.75;color:var(--text-secondary);margin-top:14px}
+.layer code{display:block;margin-top:auto;padding-top:14px;border-top:1px solid rgba(10,10,10,.18);font-family:var(--mono);font-size:12px;letter-spacing:.06em;color:var(--text-primary);margin-top:26px}
+.layer.hl{background:var(--accent);color:#fff}
+.layer.hl h3,.layer.hl code{color:#fff}
+.layer.hl code{border-top-color:rgba(255,255,255,.32)}
+.layer.hl p,.layer.hl .mono{color:rgba(255,255,255,.84)}
+
+/* ---------- CLI & MCP 能力矩阵 ---------- */
+.cmd-strip{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px;margin-bottom:36px}
+.cmd-box{background:var(--ink);color:#fff;padding:18px 20px;display:flex;flex-direction:column;gap:10px}
+.cmd-top{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.cmd-top .mono{font-size:11px;color:var(--accent-bright)}
+.cmd-copy{background:none;border:1px solid rgba(255,255,255,.32);color:#fff;font:500 12px var(--mono);padding:4px 10px;cursor:pointer;letter-spacing:.06em;transition:background .2s,color .2s}
+.cmd-copy:hover,.cmd-copy.done{background:#fff;color:var(--ink);border-color:#fff}
+.cmd-box pre{font:13px/1.6 var(--mono);color:rgba(255,255,255,.92);white-space:pre-wrap;word-break:break-all}
+
+.tabs{display:inline-flex;border:1px solid var(--ink);margin-bottom:28px;background:var(--paper)}
+.tab{background:transparent;border:0;border-right:1px solid var(--ink);padding:12px 22px;font:500 14px var(--sans);color:var(--ink);cursor:pointer;transition:background .2s,color .2s;display:inline-flex;align-items:center;gap:8px}
+.tab:last-child{border-right:0}
+.tab small{font-family:var(--mono);font-size:12px;opacity:.68}
+.tab.on{background:var(--accent);color:#fff}
+.tab.on small{opacity:.9}
+.tab-panel{display:none}
+.tab-panel.on{display:block}
+
+.cat-group{margin-top:32px}
+.cat-group:first-child{margin-top:0}
+.cat-title{display:flex;align-items:baseline;justify-content:space-between;gap:16px;background:var(--ink);color:#fff;padding:12px 18px}
+.cat-title h3{font-weight:500;font-size:16px}
+.cat-title .mono{font-size:12px;color:rgba(255,255,255,.7)}
+.row{display:grid;grid-template-columns:minmax(0,3.2fr) minmax(0,6.2fr) minmax(0,2fr);gap:20px;padding:13px 18px;align-items:baseline;border-bottom:1px solid rgba(212,212,210,.55)}
+.row:nth-child(even){background:var(--paper-2)}
+.row .n{color:var(--text-primary);font-weight:500;line-height:1.45;font-size:15px}
+.row .n code{display:block;font-family:var(--mono);font-size:12px;font-weight:500;color:var(--accent-ink);letter-spacing:.02em;margin-top:2px}
+.row .d{font-size:14px;line-height:1.65;color:var(--text-secondary)}
+.row .v{font-family:var(--mono);font-size:12px;color:var(--text-helper);text-align:right;font-variant-numeric:tabular-nums}
+
+/* ---------- 下载区 ---------- */
+#download{background:var(--accent);color:#fff;padding:120px 0}
+#download .sec-num{color:rgba(255,255,255,.2)}
+#download .sec-head .mono{color:rgba(255,255,255,.78)}
+#download .sec-head h2{color:#fff}
+.dl{display:grid;grid-template-columns:minmax(0,1fr);gap:2px;margin-left:180px}
+.dl-step{background:rgba(255,255,255,.07);padding:32px 32px 34px;display:grid;grid-template-columns:68px minmax(0,1fr);gap:24px}
+.dl-step > b{font-weight:200;font-size:50px;line-height:1;letter-spacing:-.03em}
+.dl-step h3{font-weight:500;font-size:22px;line-height:1.35;margin-bottom:10px}
+.dl-step p{font-size:15px;line-height:1.75;color:rgba(255,255,255,.84);max-width:44em}
+.dl-step p a{color:#fff;text-underline-offset:.22em}
+.dl-step .btns{margin:20px 0 8px}
+.dl-meta{font-family:var(--mono);font-size:12px;color:var(--text-secondary);letter-spacing:.02em;align-self:center;word-break:break-all}
+.dl-step.key{background:#fff;color:var(--text-body)}
+.dl-step.key > b,.dl-step.key h3{color:var(--accent)}
+.dl-step.key p{color:var(--text-secondary)}
+.dl-step.key p a{color:var(--accent-ink)}
+.badges-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.engine-tag{font-family:var(--mono);font-size:11px;letter-spacing:.05em;padding:4px 9px;background:var(--paper-2);color:var(--text-primary);border:1px solid var(--line)}
+pre.code{margin-top:14px;overflow:auto;background:rgba(0,0,0,.26);color:#fff;padding:16px 18px;font:13px/1.7 var(--mono);white-space:pre-wrap;word-break:break-all}
+.dl-step.key pre.code{background:var(--paper-2);color:var(--ink);border:1px solid var(--line)}
+.dl-links{display:flex;flex-wrap:wrap;gap:20px;margin-top:16px;font-family:var(--mono);font-size:12px;letter-spacing:.06em}
+.dl-links a{text-decoration:underline;text-underline-offset:.25em}
+
+/* ---------- 常见问题 ---------- */
+.faq details{background:var(--paper-2);margin-bottom:2px}
+.faq summary{list-style:none;cursor:pointer;padding:22px 64px 22px 26px;font-size:17px;font-weight:500;color:var(--text-primary);position:relative;line-height:1.5}
+.faq summary::-webkit-details-marker{display:none}
+.faq summary::after{content:"";position:absolute;right:28px;top:50%;width:14px;height:14px;margin-top:-7px;background:linear-gradient(var(--ink),var(--ink)) center/14px 1.5px no-repeat,linear-gradient(var(--ink),var(--ink)) center/1.5px 14px no-repeat;transition:transform .25s}
+.faq details[open] summary::after{transform:rotate(45deg)}
+.faq details > div{padding:0 26px 26px;font-size:15px;line-height:1.85;color:var(--text-secondary);max-width:48em}
+.faq code,.lede code{font-family:var(--mono);font-size:.88em;background:rgba(10,10,10,.06);padding:1px 6px;color:var(--ink)}
+
+/* ---------- SOPC 品牌区与页脚 ---------- */
+.brand-sec{padding:116px 0 88px;background:var(--paper);border-top:1px solid var(--line)}
+.brand-sec .mono{color:var(--accent-ink)}
+.wordmark{display:block;width:100%;max-width:720px;height:auto;color:var(--ink);margin:14px 0 0}
+.brand-line{display:flex;justify-content:space-between;align-items:baseline;gap:24px;flex-wrap:wrap;border-top:2px solid var(--ink);padding-top:18px;margin-top:12px}
+.brand-line .cn{font:400 clamp(22px,2.3vw,32px)/1.3 var(--sans);color:var(--text-primary)}
+.brand-line .en{font:400 clamp(15px,1.3vw,19px)/1.4 var(--sans);color:var(--text-secondary);letter-spacing:-.01em}
+.brand-grid{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:48px;margin-top:64px;align-items:start}
+.brand-copy p{font-size:16px;line-height:1.85;color:var(--text-secondary)}
+.brand-copy p + p{margin-top:14px}
+.brand-copy .btns{margin-top:24px}
+
+.pass{display:grid;grid-template-columns:minmax(0,1fr) 196px;background:var(--accent);color:#fff}
+.pass-main{padding:26px 28px;display:flex;flex-direction:column;gap:20px}
+.pass-head{display:flex;justify-content:space-between;align-items:center;font:500 12px var(--mono);letter-spacing:.14em;color:rgba(255,255,255,.78)}
+.pass-head img{width:26px;height:26px}
+.route{display:grid;grid-template-columns:auto 1fr auto;align-items:end;gap:16px}
+.route b{display:block;font:700 clamp(38px,4.2vw,62px)/1 var(--sans);letter-spacing:-.035em}
+.route span{display:block;font:500 11px var(--mono);letter-spacing:.1em;color:rgba(255,255,255,.72);margin-top:8px}
+.route .to{text-align:right}
+.route .path{align-self:center;height:1px;background:rgba(255,255,255,.45);position:relative;margin-bottom:14px}
+.route .path svg{position:absolute;left:50%;top:50%;width:22px;height:22px;transform:translate(-50%,-50%);background:var(--accent);padding:0 4px;box-sizing:content-box}
+.fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 16px;border-top:1px solid rgba(255,255,255,.28);padding-top:16px}
+.fields div{min-width:0}
+.fields span{display:block;font:500 11px var(--mono);letter-spacing:.12em;color:rgba(255,255,255,.64);text-transform:uppercase}
+.fields b{display:block;font-weight:500;font-size:14px;line-height:1.4;margin-top:4px;word-break:break-word}
+.pass-stub{border-left:2px dashed rgba(255,255,255,.5);padding:26px 20px;display:flex;flex-direction:column;gap:14px;background:#00268a}
+.pass-stub .fields{grid-template-columns:1fr;border:0;padding:0;gap:12px}
+.barcode{margin-top:auto;height:48px;width:100%;color:#fff}
+.pass-stub a{font:500 12px var(--mono);letter-spacing:.06em;color:#fff;text-underline-offset:.25em}
+
+footer{padding:48px 0 64px;font-size:13px;color:var(--text-helper);border-top:1px solid var(--line)}
+footer .wrap{display:flex;flex-wrap:wrap;gap:14px 32px;justify-content:space-between;align-items:center}
+footer .sig{display:flex;align-items:center;gap:12px;color:var(--text-primary);font-weight:500}
+footer .sig img{width:24px;height:24px}
+footer nav{display:flex;gap:22px;flex-wrap:wrap}
+footer nav a{color:var(--text-secondary);text-decoration:none}
+footer nav a:hover{color:var(--accent-ink);text-decoration:underline}
+footer .legal{width:100%;font-size:12px;color:var(--text-helper);padding-top:14px;border-top:1px solid rgba(212,212,210,.55)}
+
+/* ---------- 响应式 ---------- */
+@media (max-width:1120px){
+  :root{--gut:40px}
+  .sec-head{grid-template-columns:1fr}
+  .sec-num{font-size:40px;margin-bottom:8px}
+  .sec-body,.dl{margin-left:0}
+  .brand-grid{grid-template-columns:1fr}
+}
+@media (max-width:1024px){
+  .bar nav a:not(.cta){display:none}
+  .hero-grid{grid-template-columns:1fr;grid-template-rows:auto auto;align-content:center;gap:10px}
+  .hero-art{order:-1;height:40vh;min-height:260px;margin-right:0}
+  .tag3d{display:none!important}
+  .legend{display:flex;bottom:0}
+  .hero-copy{gap:16px}
+  .scroll-hint{display:none}
+  .nums,.ws-grid,.layers,.cmd-strip{grid-template-columns:1fr 1fr}
+}
+@media (max-width:680px){
+  :root{--gut:20px}
+  body{font-size:16px}
+  section.blk,#download{padding:84px 0}
+  .statement{padding:92px 0}
+  .hero-copy h1{font-size:36px}
+  .hero-art{height:28vh;min-height:200px}
+  .hero-stage{height:3.2em}
+  .nums,.ws-grid,.layers,.cmd-strip{grid-template-columns:1fr}
+  .num{min-height:0;padding:24px 20px}
+  .ws-card{padding:26px 20px}
+  .row{grid-template-columns:1fr;gap:4px}
+  .row .v{text-align:left}
+  .tabs{display:flex;width:100%;flex-wrap:wrap}
+  .tab{flex:1 1 auto;justify-content:center;padding:10px 12px;font-size:13px}
+  .dl-step{grid-template-columns:1fr;gap:12px;padding:24px 20px}
+  .pass{grid-template-columns:1fr}
+  .pass-stub{border-left:0;border-top:2px dashed rgba(255,255,255,.5)}
+  .fields{grid-template-columns:1fr 1fr}
+}
+@media (prefers-reduced-motion:reduce){.reveal{opacity:1;transform:none;transition:none}.scroll-hint b{animation:none}}
+</style>
+</head>
+<body>
+
+<header class="bar on-dark" id="bar">
+  <div class="wrap">
+    <a class="brand" href="#hero" aria-label="sdown v0.3.0">
+      <img src="assets/sdown-icon.svg" alt="sdown 图标">
+      <span>sdown</span>
+      <small>v0.3.0</small>
+    </a>
+    <nav>
+      <a href="#workspaces">工作台</a>
+      <a href="#acp">AI 路由</a>
+      <a href="#bridge">CLI &amp; MCP</a>
+      <a href="deck.html">演示版 Deck</a>
+      <a href="https://github.com/kieranpatel191/sdown" target="_blank" rel="noopener">GitHub</a>
+      <a class="cta" href="#download">立即下载</a>
+    </nav>
+  </div>
+</header>
+
+<!-- 首屏：5 层 3D 爆炸架构图，向下滚动合拢成一体化工作台 -->
+<section id="hero" aria-label="sdown v0.3.0">
+  <div class="hero-stick">
+    <div class="hero-dots"></div>
+    <div class="wrap hero-grid">
+      <div class="hero-copy">
+        <span class="mono">SDOWN · v0.3.0 · MACOS APPLE SILICON</span>
+        <h1>下载只是起点，<br>素材从这里<b>开始工作</b>。</h1>
+        <p class="hero-lead">本地优先的音视频获取与创作工作台：直连 1500+ 站点与微信视频号/小红书原生解流，后台 Metal Whisper 静默建库，16:9 直拖双语字幕硬件压制，并以本机 ACP 三模态路由驱动 7 大电影级 AI 拉片角色。</p>
+        <div class="hero-stage" aria-live="polite">
+          <span data-stage="0" class="on">01 / 获取 · 1500+ 站点与微信视频号/小红书原生解流</span>
+          <span data-stage="1">02 / 静默索引 · 本机 Metal Whisper + FTS5 秒搜台词</span>
+          <span data-stage="2">03 / 双语精修 · 16:9 直拖定位 + VideoToolbox 硬件直压</span>
+          <span data-stage="3">04 / AI 拉片 · 本机 ACP 三模态路由 + 7 大专业角色 Skill</span>
+        </div>
+        <div class="btns">
+          <a class="btn white" href="#download"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg><span>下载 macOS 版 (.dmg)</span></a>
+          <a class="btn ghost" href="deck.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="14"/><path d="M8 21h8M12 18v3"/></svg><span>查看演示 Deck (PPT)</span></a>
+        </div>
+        <span class="mono hero-meta">v0.3.0 · Developer ID 已签名 · AGPL-3.0 开源</span>
+      </div>
+
+      <div class="hero-art">
+        <canvas id="pkg3d" role="img" aria-label="sdown 五层架构 3D 爆炸图：从底层 18 CLI + 19 MCP 桥接层、多平台抓取解密引擎、Metal Whisper 台词索引、ASS 硬件压制工作台到顶层 7 大专业角色 AI 拉片工坊，随滚动合拢。"></canvas>
+        <div class="tag3d" data-layer="4">05 / AI STUDIO · 7 ROLES + ACP<em>三模态路由 · 零额外 API 费</em></div>
+        <div class="tag3d" data-layer="3">04 / SUBTITLES · ASS + VIDEOTOOLBOX<em>16:9 直拖定位 · 硬件直压</em></div>
+        <div class="tag3d" data-layer="2">03 / QUOTES · METAL WHISPER + FTS5<em>静默建库 · 跨片秒搜台词</em></div>
+        <div class="tag3d" data-layer="1">02 / ENGINE · YT-DLP + ISAAC-64 + XHS<em>视频号纯 Rust 解密 · 无水印图集</em></div>
+        <div class="tag3d" data-layer="0">01 / BRIDGE · 18 CLI + 19 MCP TOOLS<em>stdio 协议 · Agent 原生联动</em></div>
+        <div class="tag3d pkg" data-pkg>sdown-0.3.0-arm64.dmg · ALL-IN-ONE</div>
+        <div class="legend"><span><i class="s"></i>7 大拉片角色</span><span><i></i>双语字幕 · 静默索引 · 抓取引擎 · CLI/MCP</span></div>
+      </div>
+    </div>
+    <div class="scroll-hint mono" aria-hidden="true">向下滚动 · 合拢五层引擎<b></b></div>
+  </div>
+</section>
+
+<!-- 核心指标 -->
+<section class="blk" aria-label="核心数据">
+  <div class="wrap">
+    <div class="nums reveal">
+      <div class="num"><b class="tnum">1500<small>+</small></b><span>支持站点与国内原生解流</span><p>覆盖 YouTube、B 站、小红书无水印视频/图集/实况、微信视频号 ISAAC-64、抖音及 M3U8</p></div>
+      <div class="num"><b class="tnum">19</b><span>MCP 统一工具接口</span><p>标准 JSON-RPC 2.0 over stdio，无缝接入 Claude Code、Codex、Cursor 与 Antigravity</p></div>
+      <div class="num"><b class="tnum">7</b><span>专业电影级拉片角色 Skill</span><p>导演摄影、CFLIM 证据、爆款操盘、编剧潜台词、美术色彩、剪辑声画与深度知识主笔</p></div>
+      <div class="num hl"><b class="tnum">100<small>%</small></b><span>本地私有化与 Metal 加速</span><p>素材库、SQLite FTS5 索引与 0600 密钥全留本机，调用 Apple Metal 与 VideoToolbox</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- 品牌宣言 -->
+<section class="statement" aria-label="为什么是 sdown">
+  <div class="wrap reveal">
+    <span class="mono">Why sdown</span>
+    <h2>普通下载器止步于“保存到文件夹”，<br><b>sdown 让每段视频立刻变成活素材。</b></h2>
+    <p>从多平台无水印抓取、后台静默语音索引，到 16:9 监视器直拖双语硬压，再到本机 ACP 三模态路由驱动的多角色拉片与 Agent MCP 联动——每一段视频进入硬盘的那一刻，就已经可检索、可快切、可压制、可被你的 AI 团队直接调用。</p>
+  </div>
+</section>
+
+<!-- 四大核心工作台 -->
+<section class="blk" id="workspaces">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <span class="sec-num">01</span>
+      <div><span class="mono">Four Core Workspaces</span><h2>四个工作台，打通素材全生命周期</h2></div>
+    </div>
+    <div class="ws-grid reveal">
+      <!-- 01 获取与捕获 -->
+      <article class="ws-card">
+        <div class="ws-head">
+          <span class="mono">01 / Acquisition &amp; Capture</span>
+          <span class="ws-route">#/downloads</span>
+        </div>
+        <div class="ws-diag" aria-hidden="true">
+          <svg viewBox="0 0 480 210" fill="none">
+            <rect x="16" y="20" width="126" height="44" stroke="#0a0a0a" stroke-width="1.5"/>
+            <rect x="16" y="83" width="126" height="44" stroke="#0a0a0a" stroke-width="1.5"/>
+            <rect x="16" y="146" width="126" height="44" stroke="#002FA7" stroke-width="1.8" fill="#002FA7"/>
+            <line x1="28" y1="36" x2="96" y2="36" stroke="#0a0a0a" stroke-width="2"/>
+            <line x1="28" y1="48" x2="124" y2="48" stroke="#737373" stroke-width="1.2"/>
+            <line x1="28" y1="99" x2="108" y2="99" stroke="#0a0a0a" stroke-width="2"/>
+            <line x1="28" y1="111" x2="118" y2="111" stroke="#737373" stroke-width="1.2"/>
+            <line x1="28" y1="162" x2="112" y2="162" stroke="#ffffff" stroke-width="2"/>
+            <line x1="28" y1="174" x2="96" y2="174" stroke="rgba(255,255,255,.65)" stroke-width="1.2"/>
+            <path d="M142 42 H186 V105 H208 M142 105 H208 M142 168 H186 V105" stroke="#0a0a0a" stroke-width="1.4"/>
+            <rect x="208" y="44" width="116" height="122" stroke="#0a0a0a" stroke-width="1.6" fill="#f0f0ee"/>
+            <rect x="220" y="58" width="92" height="22" fill="#002FA7"/>
+            <rect x="220" y="90" width="92" height="26" stroke="#0a0a0a" stroke-width="1.2" fill="#fafaf8"/>
+            <rect x="220" y="126" width="92" height="26" stroke="#0a0a0a" stroke-width="1.2" fill="#fafaf8"/>
+            <path d="M324 105 H358" stroke="#002FA7" stroke-width="2"/>
+            <polygon points="358,100 368,105 358,110" fill="#002FA7"/>
+            <rect x="368" y="44" width="96" height="122" stroke="#002FA7" stroke-width="1.8"/>
+            <rect x="380" y="60" width="72" height="44" fill="#0a0a0a"/>
+            <polygon points="410,72 410,92 426,82" fill="#ffffff"/>
+            <line x1="380" y1="120" x2="452" y2="120" stroke="#0a0a0a" stroke-width="2"/>
+            <line x1="380" y1="134" x2="434" y2="134" stroke="#737373" stroke-width="1.4"/>
+            <line x1="380" y1="148" x2="444" y2="148" stroke="#002FA7" stroke-width="2"/>
+          </svg>
+        </div>
+        <h3>获取与捕获</h3>
+        <p>把全网音视频、无水印图集与加密视频流统一收敛进本地素材库，无需手动拼命令或切换扩展。</p>
+        <ul class="ws-list">
+          <li>小红书无水印视频、图集原图与实况照片（Live Photo）双路径防风控解析</li>
+          <li>微信视频号纯 Rust ISAAC-64 毫秒级解密 + 选择性 HTTPS 捕获代理（仅拦截视频号域名，零干扰上网）</li>
+          <li>抖音视频与 <code>/note/</code> 图集解析，自动清洗中文乱码分享口令</li>
+          <li>支持 <code>?t=</code> 时间戳链接一键 60 秒区间快切入库</li>
+        </ul>
+      </article>
+
+      <!-- 02 台词快切 -->
+      <article class="ws-card">
+        <div class="ws-head">
+          <span class="mono">02 / Dialogue &amp; Quote Search</span>
+          <span class="ws-route">#/quotes</span>
+        </div>
+        <div class="ws-diag" aria-hidden="true">
+          <svg viewBox="0 0 480 210" fill="none">
+            <rect x="16" y="18" width="448" height="36" stroke="#0a0a0a" stroke-width="1.6" fill="#fafaf8"/>
+            <rect x="28" y="29" width="12" height="14" fill="#002FA7"/>
+            <line x1="50" y1="36" x2="210" y2="36" stroke="#0a0a0a" stroke-width="2.2"/>
+            <rect x="386" y="24" width="68" height="24" fill="#002FA7"/>
+            <rect x="16" y="68" width="276" height="124" stroke="#d4d4d2" stroke-width="1.4" fill="#f0f0ee"/>
+            <rect x="28" y="80" width="252" height="30" fill="#fafaf8" stroke="#002FA7" stroke-width="1.6"/>
+            <rect x="38" y="90" width="42" height="10" fill="#002FA7"/>
+            <line x1="90" y1="95" x2="262" y2="95" stroke="#0a0a0a" stroke-width="2"/>
+            <rect x="28" y="118" width="252" height="28" fill="#fafaf8" stroke="#d4d4d2" stroke-width="1"/>
+            <rect x="38" y="127" width="42" height="10" fill="#0a0a0a"/>
+            <line x1="90" y1="132" x2="240" y2="132" stroke="#525252" stroke-width="1.6"/>
+            <rect x="28" y="154" width="252" height="28" fill="#fafaf8" stroke="#d4d4d2" stroke-width="1"/>
+            <rect x="38" y="163" width="42" height="10" fill="#737373"/>
+            <line x1="90" y1="168" x2="226" y2="168" stroke="#525252" stroke-width="1.6"/>
+            <rect x="306" y="68" width="158" height="124" fill="#0a0a0a"/>
+            <rect x="320" y="84" width="130" height="58" stroke="rgba(255,255,255,.3)" stroke-width="1.2"/>
+            <line x1="332" y1="128" x2="438" y2="128" stroke="#ffffff" stroke-width="2"/>
+            <rect x="320" y="154" width="60" height="24" fill="#002FA7"/>
+            <rect x="388" y="154" width="62" height="24" stroke="rgba(255,255,255,.55)" stroke-width="1.2"/>
+          </svg>
+        </div>
+        <h3>台词快切</h3>
+        <p>下载完视频不再沉睡在硬盘里。后台利用空闲算力自动转写全部口播，随时像搜笔记一样搜画面。</p>
+        <ul class="ws-list">
+          <li>Apple Metal 硬件加速 <code>whisper-cli</code> 后台无感静默建库</li>
+          <li>SQLite FTS5 毫秒级全文跨片检索，精准命中每句台词起止时间戳</li>
+          <li>命中台词支持 <code>±3s</code> 上下文快切直出独立片段</li>
+          <li>一键导出 FCPXML v1.9 时间线（直入 Final Cut / 达芬奇）与 1600px 电影金句卡</li>
+        </ul>
+      </article>
+
+      <!-- 03 双语字幕与硬压 -->
+      <article class="ws-card">
+        <div class="ws-head">
+          <span class="mono">03 / Bilingual ASS &amp; Hardsub</span>
+          <span class="ws-route">#/subtitles</span>
+        </div>
+        <div class="ws-diag" aria-hidden="true">
+          <svg viewBox="0 0 480 210" fill="none">
+            <rect x="16" y="18" width="268" height="150" fill="#0a0a0a"/>
+            <rect x="28" y="30" width="244" height="126" stroke="rgba(255,255,255,.16)" stroke-width="1"/>
+            <line x1="150" y1="30" x2="150" y2="156" stroke="rgba(255,255,255,.12)" stroke-dasharray="3 4"/>
+            <rect x="52" y="114" width="196" height="32" fill="rgba(0,47,167,.85)" stroke="#ffffff" stroke-width="1.4"/>
+            <line x1="70" y1="125" x2="230" y2="125" stroke="#ffffff" stroke-width="2.4"/>
+            <line x1="88" y1="137" x2="212" y2="137" stroke="rgba(255,255,255,.72)" stroke-width="1.6"/>
+            <path d="M258 118 V142 M254 122 L258 118 L262 122 M254 138 L258 142 L262 138" stroke="#ffffff" stroke-width="1.4"/>
+            <rect x="16" y="176" width="268" height="16" fill="#f0f0ee" stroke="#d4d4d2"/>
+            <rect x="54" y="176" width="84" height="16" fill="#002FA7"/>
+            <rect x="298" y="18" width="166" height="174" stroke="#0a0a0a" stroke-width="1.4" fill="#fafaf8"/>
+            <rect x="310" y="30" width="66" height="22" fill="#002FA7"/>
+            <rect x="384" y="30" width="68" height="22" fill="#f0f0ee" stroke="#d4d4d2"/>
+            <rect x="310" y="64" width="142" height="34" fill="#f0f0ee"/>
+            <line x1="320" y1="76" x2="434" y2="76" stroke="#0a0a0a" stroke-width="2"/>
+            <line x1="320" y1="88" x2="412" y2="88" stroke="#737373" stroke-width="1.4"/>
+            <rect x="310" y="106" width="142" height="34" fill="#f0f0ee"/>
+            <line x1="320" y1="118" x2="424" y2="118" stroke="#0a0a0a" stroke-width="2"/>
+            <line x1="320" y1="130" x2="398" y2="130" stroke="#737373" stroke-width="1.4"/>
+            <rect x="310" y="152" width="142" height="28" fill="#0a0a0a"/>
+          </svg>
+        </div>
+        <h3>双语字幕与硬压</h3>
+        <p>面向成片级双语压制打造的所见即所得字幕台，改错字、调排版与硬字幕直压在一个闭环内完成。</p>
+        <ul class="ws-list">
+          <li>逐句校对与翻译 450ms 防抖自动回写 SQLite，同步刷新 FTS5 台词索引</li>
+          <li>16:9 实时监视器直接鼠标拖拽字幕垂直安全高度，告别盲调 MarginV</li>
+          <li>内置 4 套电影级 ASS 排版预设（中英双语层级、描边与背景条）</li>
+          <li>调用 Apple VideoToolbox 硬件直压 1080p MP4，改字重压绝不重跑识别</li>
+        </ul>
+      </article>
+
+      <!-- 04 多角色 AI 拉片与本机 ACP -->
+      <article class="ws-card hl">
+        <div class="ws-head">
+          <span class="mono">04 / Multi-Role AI Film Breakdown</span>
+          <span class="ws-route">#/studio</span>
+        </div>
+        <div class="ws-diag" aria-hidden="true">
+          <svg viewBox="0 0 480 210" fill="none">
+            <rect x="16" y="20" width="114" height="48" stroke="rgba(255,255,255,.32)" stroke-width="1.3"/>
+            <rect x="16" y="81" width="114" height="48" fill="#002FA7"/>
+            <rect x="16" y="142" width="114" height="48" stroke="rgba(255,255,255,.32)" stroke-width="1.3"/>
+            <line x1="28" y1="38" x2="96" y2="38" stroke="#ffffff" stroke-width="2"/>
+            <line x1="28" y1="52" x2="114" y2="52" stroke="rgba(255,255,255,.45)" stroke-width="1.2"/>
+            <line x1="28" y1="99" x2="106" y2="99" stroke="#ffffff" stroke-width="2"/>
+            <line x1="28" y1="113" x2="92" y2="113" stroke="rgba(255,255,255,.7)" stroke-width="1.2"/>
+            <line x1="28" y1="160" x2="100" y2="160" stroke="#ffffff" stroke-width="2"/>
+            <line x1="28" y1="174" x2="110" y2="174" stroke="rgba(255,255,255,.45)" stroke-width="1.2"/>
+            <path d="M130 44 H162 V105 H182 M130 105 H182 M130 166 H162 V105" stroke="rgba(255,255,255,.55)" stroke-width="1.4"/>
+            <rect x="182" y="20" width="282" height="170" stroke="rgba(255,255,255,.28)" stroke-width="1.4"/>
+            <g fill="rgba(255,255,255,.12)" stroke="rgba(255,255,255,.3)" stroke-width="1">
+              <rect x="196" y="34" width="56" height="32"/><rect x="260" y="34" width="56" height="32"/><rect x="324" y="34" width="56" height="32"/><rect x="388" y="34" width="62" height="32" fill="#002FA7" stroke="#ffffff"/>
+              <rect x="196" y="74" width="56" height="32"/><rect x="260" y="74" width="56" height="32"/><rect x="324" y="74" width="56" height="32"/><rect x="388" y="74" width="62" height="32"/>
+            </g>
+            <line x1="196" y1="126" x2="450" y2="126" stroke="rgba(255,255,255,.22)" stroke-width="1"/>
+            <rect x="196" y="138" width="44" height="12" fill="#6F8EFF"/>
+            <line x1="250" y1="144" x2="442" y2="144" stroke="#ffffff" stroke-width="2"/>
+            <rect x="196" y="160" width="44" height="12" fill="rgba(255,255,255,.35)"/>
+            <line x1="250" y1="166" x2="410" y2="166" stroke="rgba(255,255,255,.72)" stroke-width="1.6"/>
+          </svg>
+        </div>
+        <h3>多角色 AI 拉片与本机 ACP</h3>
+        <p>用专业电影工业视角拆解镜头语言、叙事节拍与声画调度，并直接复用你本机已登录的 AI CLI 订阅。</p>
+        <ul class="ws-list">
+          <li>三模态独立路由（文本 / 视觉 / 生图），直连本机 Codex、Claude Code、DeepSeek Harness、Antigravity 与 Gemini CLI</li>
+          <li>内置 7 大电影级拉片角色 Skill，并提供可视化工坊自由编辑、新建或恢复出厂提示词</li>
+          <li>报告内 <code>[MM:SS]</code> 时间戳一点即跳预览对应画面，支持 Markdown 深度报告与 3×4 导演接触表导出</li>
+          <li>附带 CFLIM 滑动窗口证据拉片、AI 爆款高光切片与概念分镜生图</li>
+        </ul>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- 本机 ACP 三模态路由 -->
+<section class="blk" id="acp" style="padding-top:0">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <span class="sec-num">02</span>
+      <div><span class="mono">Local ACP 3-Modality Routing</span><h2>三模态独立路由：复用本机订阅，不重复买单</h2></div>
+    </div>
+    <div class="sec-body reveal" style="margin-bottom:44px">
+      <p class="lede">sdown 内置 macOS 沙盒安全的本机二进制探测器（自动扫描 Homebrew、nvm、fnm、volta、cargo 与 bun），将文本推理、多帧视觉拉片与概念生图拆分为三条独立路由。支持标准 ACP stdio 协议、本机 CLI 管道与 OpenAI/SiliconFlow 私有接口任意混搭，API 密钥统一隔离在 <code>0600</code> 权限的 <code>ai-secrets.json</code> 中。</p>
+    </div>
+    <div class="layers reveal">
+      <div class="layer">
+        <span class="mono">Modality 01 · Text</span>
+        <h3>文本路由</h3>
+        <p>负责字幕双语润色、剧本潜台词译码、爆款脚本文案与长文精粹整理。可直接路由至本机已登录的 CLI，零额外 Token 账单。</p>
+        <code>Codex · Claude Code · DeepSeek Harness · Gemini CLI · Antigravity</code>
+      </div>
+      <div class="layer hl">
+        <span class="mono">Modality 02 · Vision</span>
+        <h3>视觉多帧路由</h3>
+        <p>自动按场景抽帧并送入多模态视觉引擎执行 7 大角色拉片与 CFLIM 客观事实核查，原生支持 <code>codex exec --image</code> 多帧输入或视觉 API。</p>
+        <code>Multi-Frame Vision · 3×4 Contact Sheet · [MM:SS] Grounded</code>
+      </div>
+      <div class="layer">
+        <span class="mono">Modality 03 · Image</span>
+        <h3>概念生图路由</h3>
+        <p>承接美术指导 Skill 反推的摄影机位与构图提示词，直接生成参考分镜与视觉概念图并自动归档进入本地素材库。</p>
+        <code>Codex Image Gen · OpenAI / SiliconFlow /images/generations</code>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- CLI 18 命令 / MCP 19 工具 / 7 大拉片角色矩阵 -->
+<section class="blk" id="bridge" style="padding-top:0">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <span class="sec-num">03</span>
+      <div><span class="mono">Automation &amp; Agent Protocol</span><h2>18 条 CLI 命令 · 19 个 MCP 工具 · 7 大拉片角色</h2></div>
+    </div>
+    <div class="sec-body reveal" style="margin-bottom:36px">
+      <p class="lede">桌面端开启时，所有 CLI 与 MCP 调用自动转发给运行中的桌面端（任务队列、进度条与 AI 调用日志实时可见）；桌面端关闭时，直接在本进程读写同一份本地素材库。</p>
+    </div>
+
+    <!-- 快捷命令复制条 -->
+    <div class="cmd-strip reveal">
+      <div class="cmd-box">
+        <div class="cmd-top"><span class="mono">Quote Search + Cut</span><button class="cmd-copy" type="button" data-copy="cmd-quotes"><span>复制</span></button></div>
+        <pre id="cmd-quotes">sdown quotes "架构" --cut</pre>
+      </div>
+      <div class="cmd-box">
+        <div class="cmd-top"><span class="mono">Hardware 1080p ASS Burn</span><button class="cmd-copy" type="button" data-copy="cmd-sub"><span>复制</span></button></div>
+        <pre id="cmd-sub">sdown subtitle 1 --ass</pre>
+      </div>
+      <div class="cmd-box">
+        <div class="cmd-top"><span class="mono">Director / DP Film Breakdown</span><button class="cmd-copy" type="button" data-copy="cmd-bd"><span>复制</span></button></div>
+        <pre id="cmd-bd">sdown breakdown 1 --skill director-dp --export-md</pre>
+      </div>
+      <div class="cmd-box">
+        <div class="cmd-top"><span class="mono">Claude Code / Codex MCP</span><button class="cmd-copy" type="button" data-copy="cmd-mcp"><span>复制</span></button></div>
+        <pre id="cmd-mcp">claude mcp add sdown -- /Applications/sdown.app/Contents/MacOS/sdown mcp --stdio</pre>
+      </div>
+    </div>
+
+    <!-- 切换标签 -->
+    <div class="tabs reveal" role="tablist" aria-label="能力矩阵切换">
+      <button class="tab on" type="button" role="tab" aria-selected="true" data-tab="cli">CLI 命令 <small>18</small></button>
+      <button class="tab" type="button" role="tab" aria-selected="false" data-tab="mcp">MCP 工具 <small>19</small></button>
+      <button class="tab" type="button" role="tab" aria-selected="false" data-tab="skills">拉片角色 Skill <small>7</small></button>
+    </div>
+
+    <!-- Tab 1: CLI 18 命令 -->
+    <div class="tab-panel on reveal" data-panel="cli">
+      <div class="cat-group">
+        <div class="cat-title"><h3>下载、导入与解密</h3><span class="mono">5 Commands</span></div>
+        <div class="row"><div class="n">探测视频元信息<code>sdown probe &lt;url&gt;</code></div><div class="d">读取标题、时长、全部清晰度及播放列表条目，支持 <code>--json</code></div><div class="v">Acquisition</div></div>
+        <div class="row"><div class="n">下载音视频与图集<code>sdown download &lt;url&gt;</code></div><div class="d">自动路由至桌面端队列或本进程执行；支持 <code>--items</code> 与 <code>--sample &lt;MB&gt;</code> 抽样体检</div><div class="v">Acquisition</div></div>
+        <div class="row"><div class="n">原地导入本地素材<code>sdown import &lt;files...&gt;</code></div><div class="d">将本机视频、音频、图片或字幕原地纳管入库，不复制占用额外磁盘</div><div class="v">Library</div></div>
+        <div class="row"><div class="n">检索本地素材库<code>sdown query [keyword]</code></div><div class="d">按标题、标签、来源平台、时长或转写全文快速筛选本地素材</div><div class="v">Library</div></div>
+        <div class="row"><div class="n">微信视频号解密<code>sdown wechat-decrypt &lt;file&gt; --key &lt;k&gt;</code></div><div class="d">纯 Rust ISAAC-64 算法毫秒级解密前 128 KB 视频号加密流</div><div class="v">Decrypt</div></div>
+      </div>
+      <div class="cat-group">
+        <div class="cat-title"><h3>台词检索、双语字幕与 AI 拉片</h3><span class="mono">6 Commands</span></div>
+        <div class="row"><div class="n">跨片台词全文检索<code>sdown quotes &lt;keyword&gt; [--cut]</code></div><div class="d">基于 SQLite FTS5 秒搜台词时间点，加 <code>--cut</code> 直接切出对应片段</div><div class="v">Quotes</div></div>
+        <div class="row"><div class="n">读写逐句时间轴字幕<code>sdown cues &lt;id|file&gt; [--save &lt;f&gt;]</code></div><div class="d">导出或回写精校/双语时间轴并自动刷新 FTS5 索引</div><div class="v">Subtitles</div></div>
+        <div class="row"><div class="n">转写、翻译与硬件硬压<code>sdown subtitle &lt;id|file&gt; [--ass]</code></div><div class="d">拉取官方字幕或调用 Metal Whisper 本地转写，<code>--ass</code> 走 VideoToolbox 直压 1080p 硬字幕</div><div class="v">Subtitles</div></div>
+        <div class="row"><div class="n">列出拉片角色技能<code>sdown skills</code></div><div class="d">展示 7 大出厂内置拉片角色及用户自定义技能 ID 与分类</div><div class="v">AI Studio</div></div>
+        <div class="row"><div class="n">运行 AI 深度拉片<code>sdown breakdown &lt;id|file&gt; --skill &lt;id&gt;</code></div><div class="d">执行多角色拉片、CFLIM 证据分析或高光切片，支持 <code>--export-md</code></div><div class="v">AI Studio</div></div>
+        <div class="row"><div class="n">检查本机 ACP 路由<code>sdown acp [--inspect &lt;agent&gt;]</code></div><div class="d">探测本机 CLI 智能体、可执行路径及文本/视觉/生图三模态状态</div><div class="v">ACP</div></div>
+      </div>
+      <div class="cat-group">
+        <div class="cat-title"><h3>协议桥接、桌面唤起与引擎维护</h3><span class="mono">7 Commands</span></div>
+        <div class="row"><div class="n">启动 MCP 服务<code>sdown mcp --stdio</code></div><div class="d">标准 MCP Server，为 Claude Code、Codex、Cursor、Antigravity 暴露 19 个工具</div><div class="v">MCP</div></div>
+        <div class="row"><div class="n">浏览器 Native Host<code>sdown native-host</code></div><div class="d">Chromium 系浏览器扩展的原生消息宿主进程</div><div class="v">Browser</div></div>
+        <div class="row"><div class="n">注册浏览器宿主<code>sdown install-native-host</code></div><div class="d">自动向本机 Chrome / Edge / Arc / Brave 写入 Native Messaging 清单</div><div class="v">Browser</div></div>
+        <div class="row"><div class="n">唤起桌面工作台<code>sdown open [page] [--asset &lt;id&gt;]</code></div><div class="d">从终端直达指定工作台（<code>quotes</code> / <code>subtitles</code> / <code>studio</code>）或聚焦特定素材</div><div class="v">Desktop</div></div>
+        <div class="row"><div class="n">自动更新下载引擎<code>sdown update [--force]</code></div><div class="d">检查 <code>yt-dlp</code> 官方新版，完成下载、验签与自检后原子替换</div><div class="v">Engine</div></div>
+        <div class="row"><div class="n">下载引擎体检<code>sdown engine [--health]</code></div><div class="d">查看引擎版本、来源及自动更新健康状态</div><div class="v">Engine</div></div>
+        <div class="row"><div class="n">全局运行状态<code>sdown status [--json]</code></div><div class="d">一览桌面端连接、Metal Whisper、台词索引进度与三模态 ACP 路由</div><div class="v">System</div></div>
+      </div>
+    </div>
+
+    <!-- Tab 2: MCP 19 工具 -->
+    <div class="tab-panel" data-panel="mcp">
+      <div class="cat-group">
+        <div class="cat-title"><h3>媒体获取与素材库</h3><span class="mono">4 Tools</span></div>
+        <div class="row"><div class="n">下载网络媒体<code>download</code></div><div class="d">支持 1500+ 站点、小红书无水印图集/实况、抖音、视频号与 M3U8 直播录制</div><div class="v">Read/Write</div></div>
+        <div class="row"><div class="n">原地导入本地文件<code>import_media</code></div><div class="d">批量将本地音视频、图片与字幕纳入素材库索引</div><div class="v">Write</div></div>
+        <div class="row"><div class="n">检索素材库<code>library_query</code></div><div class="d">按关键词、媒体类型、平台来源、格式、时间范围与标签查询</div><div class="v">Read-only</div></div>
+        <div class="row"><div class="n">管理素材标签<code>library_add_tag</code></div><div class="d">为指定素材追加结构化标签，便于 Agent 分组编目</div><div class="v">Write</div></div>
+      </div>
+      <div class="cat-group">
+        <div class="cat-title"><h3>字幕、台词检索与双语硬压闭环</h3><span class="mono">5 Tools</span></div>
+        <div class="row"><div class="n">字幕获取与本地转写<code>subtitle</code></div><div class="d">优先官方字幕，缺失时自动调 Metal <code>whisper-cli</code> 转写、翻译并入 FTS5 索引</div><div class="v">Write</div></div>
+        <div class="row"><div class="n">跨片台词全文搜<code>search_cues</code></div><div class="d">返回所有命中台词的 <code>asset_id</code> 及精确 <code>startS / endS</code> 时间戳</div><div class="v">Read-only</div></div>
+        <div class="row"><div class="n">读取逐句字幕<code>get_cues</code></div><div class="d">获取指定素材的完整时间戳字幕数组</div><div class="v">Read-only</div></div>
+        <div class="row"><div class="n">回写精校/双语字幕<code>save_cues</code></div><div class="d">写入精校或 <code>译文\n原文</code> 双语字幕并刷新 FTS5 索引</div><div class="v">Write</div></div>
+        <div class="row"><div class="n">硬件压制 ASS 硬字幕<code>burn_ass</code></div><div class="d">套用双语 ASS 排版模板，走 VideoToolbox 硬件压制 1080p MP4 并自动入库</div><div class="v">Write</div></div>
+      </div>
+      <div class="cat-group">
+        <div class="cat-title"><h3>AI 视觉理解、多角色拉片与生图</h3><span class="mono">5 Tools</span></div>
+        <div class="row"><div class="n">打包视频给 AI 看<code>share_video</code></div><div class="d">自动整理带时间戳 Markdown 逐字稿与多张关键帧图片直传 Agent 上下文</div><div class="v">Read-only</div></div>
+        <div class="row"><div class="n">列出拉片角色技能<code>skills_list</code></div><div class="d">返回全部 7 大内置角色与自定义拉片技能定义</div><div class="v">Read-only</div></div>
+        <div class="row"><div class="n">执行深度视频分析<code>analyze_video</code></div><div class="d">支持 <code>mode="skill"</code> 角色拉片、<code>cflim</code> 证据拉片与 <code>highlights</code> 爆款切片</div><div class="v">Write</div></div>
+        <div class="row"><div class="n">生成概念分镜图<code>generate_image</code></div><div class="d">通过本机生图路由创建分镜或参考概念图并支持直接入库</div><div class="v">Write</div></div>
+        <div class="row"><div class="n">查询 ACP 与索引状态<code>acp_status</code></div><div class="d">检查本机 CLI 智能体探测、三模态路由配置及后台静默建库进度</div><div class="v">Read-only</div></div>
+      </div>
+      <div class="cat-group">
+        <div class="cat-title"><h3>剪辑转码与批处理预设</h3><span class="mono">5 Tools</span></div>
+        <div class="row"><div class="n">格式转码与封装<code>convert</code></div><div class="d">支持 MP4、WebM、MOV、ProRes 422、MP3、AAC、FLAC、WAV、PNG、WebP、AVIF</div><div class="v">Write</div></div>
+        <div class="row"><div class="n">精确区间剪辑<code>trim</code></div><div class="d">按起止时间裁剪片段，支持帧精准、静音、分辨率缩放与换音轨</div><div class="v">Write</div></div>
+        <div class="row"><div class="n">多段视频拼接<code>concat</code></div><div class="d">按顺序无损拼接或自动归一化合成混剪成片</div><div class="v">Write</div></div>
+        <div class="row"><div class="n">列出可用预设<code>preset_list</code></div><div class="d">读取用户允许 AI 调用的多步骤自定义处理预设</div><div class="v">Read-only</div></div>
+        <div class="row"><div class="n">运行预设流水线<code>preset_run</code></div><div class="d">对目标素材一键执行多步骤预设工作流</div><div class="v">Write</div></div>
+      </div>
+    </div>
+
+    <!-- Tab 3: 7 大拉片角色 Skill -->
+    <div class="tab-panel" data-panel="skills">
+      <div class="cat-group">
+        <div class="cat-title"><h3>7 大出厂内置大师拉片角色（支持工坊自定义与一键还原）</h3><span class="mono">7 Built-in Skills</span></div>
+        <div class="row"><div class="n">CFLIM 电影学证据拉片<code>cflim-evidence</code></div><div class="d">四维客观视觉事实记录 + 正反证叙事假设推演 + 置信度与未决线索边界</div><div class="v">电影视听</div></div>
+        <div class="row"><div class="n">导演与摄影视听调度<code>director-dp</code></div><div class="d">景别焦段、运镜轴线、光影色温、前中后景层次与现场实拍复刻清单</div><div class="v">电影视听</div></div>
+        <div class="row"><div class="n">爆款短视频操盘手<code>viral-operator</code></div><div class="d">黄金前 3 秒钩子拆解、完播情绪曲线、社交货币提炼与 1:1 可套用翻拍脚本</div><div class="v">爆款运营</div></div>
+        <div class="row"><div class="n">编剧叙事节拍与潜台词<code>screenwriter-beat</code></div><div class="d">戏剧节拍器、三栏对白潜台词译码、人物欲望冲突与草蛇灰线伏笔梳理</div><div class="v">叙事编剧</div></div>
+        <div class="row"><div class="n">美术指导与色彩美学师<code>art-colorist</code></div><div class="d">构图几何、服化道符号隐喻、电影色板拆解与 3 组代表帧 AI 分镜生图词反推</div><div class="v">视觉美术</div></div>
+        <div class="row"><div class="n">剪辑节奏与声画对位师<code>sound-rhythm</code></div><div class="d">平均镜长节奏、J/L-Cut 衔接、环境底噪与静音留白设计、后期时间线实操启发</div><div class="v">电影视听</div></div>
+        <div class="row"><div class="n">深度知识精粹与长文主笔<code>knowledge-essay</code></div><div class="d">核心思维模型提炼、带时间戳金句摘录与公众号/小红书成稿级深度长文</div><div class="v">知识精粹</div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 下载与快速接入 -->
+<section id="download">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <span class="sec-num">04</span>
+      <div><span class="mono">Download &amp; Setup</span><h2>下载桌面端，或一键接入你的 AI Agent</h2></div>
+    </div>
+
+    <div class="dl reveal">
+      <!-- 方式一：直接下载桌面端（推荐） -->
+      <div class="dl-step key">
+        <b>01</b>
+        <div>
+          <h3>方式一：直接下载桌面端（推荐）</h3>
+          <p>下载正式签名的 <code>.dmg</code> 镜像并拖入「应用程序」即可使用，无需额外配置 Python、Homebrew 或 FFmpeg。安装包内已完整封装全套本地引擎，支持 macOS 13+ Apple Silicon（M1 / M2 / M3 / M4）。</p>
+          <div class="btns">
+            <a class="btn blue" id="dmg-link" href="/downloads/sdown-0.3.0-arm64.dmg" download>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg>
+              <span>下载 sdown-0.3.0-arm64.dmg</span>
+            </a>
+            <span class="dl-meta" id="dl-meta">v0.3.0 · macOS 13+ Apple Silicon · Developer ID 已签名</span>
+          </div>
+          <div class="badges-row" aria-label="内置引擎清单">
+            <span class="engine-tag">yt-dlp</span>
+            <span class="engine-tag">deno</span>
+            <span class="engine-tag">ffmpeg</span>
+            <span class="engine-tag">ffprobe</span>
+            <span class="engine-tag">whisper-cli (Metal)</span>
+            <span class="engine-tag">BBDown</span>
+            <span class="engine-tag">N_m3u8DL-RE</span>
+            <span class="engine-tag">gallery-dl</span>
+            <span class="engine-tag">sdown CLI</span>
+          </div>
+          <div class="dl-links">
+            <a href="/downloads/SHA256SUMS.txt">SHA256SUMS.txt 校验文件</a>
+            <a href="/release.json">release.json 版本清单</a>
+            <a href="deck.html">查看 v0.3.0 交互式演示 Deck</a>
+          </div>
+        </div>
+      </div>
+
+      <!-- 方式二：接入 AI Agent -->
+      <div class="dl-step">
+        <b>02</b>
+        <div>
+          <h3>方式二：接入 AI Agent（Claude Code / Codex / Cursor / Antigravity）</h3>
+          <p>安装好桌面端后，在终端运行以下任一命令，即可把 19 个本地媒体、字幕与拉片工具注册到你的 AI 编码或创作助手。也可直接在桌面端「AI 助手」页点击一键写入配置。</p>
+          <pre class="code" id="mcp-claude">claude mcp add sdown -- /Applications/sdown.app/Contents/MacOS/sdown mcp --stdio</pre>
+          <div class="btns">
+            <button class="btn white" type="button" data-copy="mcp-claude"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="8" y="8" width="12" height="12"/><path d="M16 8V4H4v12h4"/></svg><span>复制 Claude Code 接入命令</span></button>
+          </div>
+          <pre class="code" id="mcp-codex">codex mcp add sdown -- /Applications/sdown.app/Contents/MacOS/sdown mcp --stdio</pre>
+          <div class="btns">
+            <button class="btn ghost" type="button" data-copy="mcp-codex"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="8" y="8" width="12" height="12"/><path d="M16 8V4H4v12h4"/></svg><span>复制 Codex 接入命令</span></button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 常见问题 -->
+<section class="blk" id="faq">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <span class="sec-num">05</span>
+      <div><span class="mono">FAQ</span><h2>常见问题</h2></div>
+    </div>
+    <div class="sec-body faq reveal">
+      <details open>
+        <summary>是否需要单独安装 Python、FFmpeg 或 yt-dlp？</summary>
+        <div>不需要。<code>sdown-0.3.0-arm64.dmg</code> 已经完整内置 <code>yt-dlp</code>、<code>deno</code>、<code>ffmpeg</code>、<code>ffprobe</code>、Apple Metal 版 <code>whisper-cli</code>、<code>BBDown</code>、<code>N_m3u8DL-RE</code>、<code>gallery-dl</code> 以及 <code>sdown</code> 命令行二进制。后续 <code>yt-dlp</code> 也可通过桌面端或 <code>sdown update</code> 自动验签升级。</div>
+      </details>
+      <details>
+        <summary>本机 ACP 路由如何实现免额外 API 费用？</summary>
+        <div>如果你本机已经登录了 Codex、Claude Code、DeepSeek Harness、Antigravity 或 Gemini CLI，sdown 会通过标准 ACP stdio 或本机 CLI 管道直接调用你已有的本地会话额度来执行字幕润色、7 大角色拉片与生图，无需另买按量计费的 API Key；同时也支持在设置中自由切换为 OpenAI / SiliconFlow 等私有 HTTP 接口。</div>
+      </details>
+      <details>
+        <summary>微信视频号捕获代理会不会影响正常上网或 Clash / Surge？</summary>
+        <div>不会。sdown 的捕获代理采用选择性拦截设计，仅针对 <code>channels.weixin.qq.com</code> 与 <code>res.wx.qq.com</code> 解密抓流，其余所有 HTTPS 流量一律原生 TCP 透传；并且支持自动链式转发到你原有的上游代理（Clash / Surge 等）。停止捕获或退出应用时，系统代理配置会被无条件还原。</div>
+      </details>
+      <details>
+        <summary>双语字幕改字后重新压制，会不会重跑语音识别？</summary>
+        <div>绝对不会。字幕工作台的所有文字修改与翻译结果都会以 450ms 防抖直接写回本地 SQLite 时间轴并同步刷新 FTS5 检索索引；点击压制时直接读取已保存的时间轴与 16:9 监视器高度，调用 Apple VideoToolbox 硬件直压 1080p MP4。</div>
+      </details>
+      <details>
+        <summary>我的视频、台词索引和 AI 密钥存在哪里？</summary>
+        <div>全部保存在你的本机硬盘，没有任何第三方云端同步。视频默认落盘在你的下载目录，元数据与 SQLite FTS5 台词索引存放在本机应用数据目录，API 密钥则单独隔离在权限为 <code>0600</code> 的 <code>ai-secrets.json</code> 中；开发或隔离测试时还可通过 <code>SDOWN_HOME</code> 环境变量指定独立目录。</div>
+      </details>
+      <details>
+        <summary>开源协议是什么？与上游 Captae 是什么关系？</summary>
+        <div>sdown 基于开源项目 <a href="https://github.com/sol1560/Captae" target="_blank" rel="noopener">sol1560/Captae</a> 二次开发，严格遵循 <strong>AGPL-3.0-or-later</strong> 开源协议，完整源码公开在 <a href="https://github.com/kieranpatel191/sdown" target="_blank" rel="noopener">github.com/kieranpatel191/sdown</a>。在继承上游多站点下载架构的基础上，原生重构了小红书无水印、微信视频号 ISAAC-64 捕获解密、Metal Whisper 静默台词库、16:9 双语字幕台以及本机 ACP 多角色 AI 拉片系统。</div>
+      </details>
+    </div>
+  </div>
+</section>
+
+<!-- SOPC 品牌出品 -->
+<section class="brand-sec" id="sopc">
+  <div class="wrap">
+    <span class="mono reveal">Made by Sky · SOPC</span>
+    <div class="reveal">
+      <svg class="wordmark" viewBox="0 0 959 320" fill="none" role="img" aria-label="Sopc">
+        <text x="0" y="258" fill="currentColor" font-family="Inter, Helvetica Neue, Arial, sans-serif" font-size="258" font-weight="700" letter-spacing="-0.045em">Sopc</text>
+        <circle cx="592" cy="96" r="32" fill="none" stroke="currentColor" stroke-width="6"/>
+        <text x="592" y="96" fill="currentColor" font-family="Inter, Helvetica Neue, Arial, sans-serif" font-size="38" font-weight="700" text-anchor="middle" dominant-baseline="central">R</text>
+      </svg>
+    </div>
+    <div class="brand-line reveal">
+      <span class="cn">重构个体的能力边界</span>
+      <span class="en">Redefining the Capability of One.</span>
+    </div>
+
+    <div class="brand-grid">
+      <div class="brand-copy reveal">
+        <p>sdown 出自 <strong>Sky · SOPC</strong>。SOPC 致力于把影像工业、内容资产与 AI Agent 工程能力重构成个体创作者直接可用的本地生产力工具。</p>
+        <p>当素材获取、台词检索、双语字幕与多角色视觉拉片被压缩进一台 Mac 的本地闭环里，一个人也可以拥有完整的导演组与后期工作站。</p>
+        <div class="btns">
+          <a class="btn line" href="https://sopc.club/" target="_blank" rel="noopener">了解 SOPC · sopc.club</a>
+          <a class="btn line" href="deck.html">打开交互式演示 Deck</a>
+        </div>
+      </div>
+
+      <div class="pass reveal" role="img" aria-label="SOPC 登机牌：航班 SDOWN-0.3.0，从 SOPC 到 YOU，登机口 sdown.sopc.club">
+        <div class="pass-main">
+          <div class="pass-head">
+            <span>SOPC AIR · RELEASE PASS</span>
+            <img src="assets/sdown-icon.svg" alt="">
+          </div>
+          <div class="route">
+            <div><b>SOPC</b><span>LOCAL MEDIA STUDIO</span></div>
+            <div class="path"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.5"><path d="M2 13.5 22 8l-2.2-2.4L9 9.2 4.8 5.6 3 6.2l3 4.6-3.4 1z"/><path d="M5 19h14"/></svg></div>
+            <div class="to"><b>YOU</b><span>APPLE SILICON MAC</span></div>
+          </div>
+          <div class="fields">
+            <div><span>Flight</span><b>SDOWN-0.3.0</b></div>
+            <div><span>Gate</span><b>sdown.sopc.club</b></div>
+            <div><span>License</span><b>AGPL-3.0</b></div>
+            <div><span>Bridge</span><b>18 CLI · 19 MCP</b></div>
+            <div><span>Studio</span><b>7 Master Skills</b></div>
+            <div><span>Accel</span><b>Metal + VideoToolbox</b></div>
+          </div>
+        </div>
+        <div class="pass-stub">
+          <div class="fields">
+            <div><span>Arch</span><b>macOS arm64</b></div>
+            <div><span>Signed</span><b>Developer ID</b></div>
+          </div>
+          <svg class="barcode" id="barcode" viewBox="0 0 120 40" preserveAspectRatio="none" aria-hidden="true"></svg>
+          <a href="#download">立即登机 · 下载</a>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <span class="sig">
+      <img src="assets/sdown-icon.svg" alt="sdown">
+      <span>sdown v0.3.0 · Sky · SOPC</span>
+    </span>
+    <nav>
+      <a href="https://github.com/kieranpatel191/sdown" target="_blank" rel="noopener">GitHub</a>
+      <a href="deck.html">演示版 Deck</a>
+      <a href="/release.json">release.json</a>
+      <a href="/downloads/SHA256SUMS.txt">SHA256SUMS.txt</a>
+      <a href="#hero">回到顶部</a>
+    </nav>
+    <p class="legal">基于 Captae 二次开发 · AGPL-3.0-or-later 开源 · 仅用于保存你有权备份的个人内容</p>
+  </div>
+</footer>
+
+<script>
+/* sdown v0.3.0 · 首屏 5 层 3D 爆炸架构图（Canvas 2D 正交投影 + 消隐面排序，零第三方依赖）
+ * 5 层：01 CLI/MCP 桥接底座 → 02 多平台解流引擎 → 03 Metal Whisper 台词索引 → 04 双语 ASS 硬件压制 → 05 7 大专业角色 AI 拉片。
+ * 随滚动平滑合拢成 sdown-0.3.0-arm64.dmg 一体化工作台。 */
+(() => {
+  const cv = document.getElementById('pkg3d')
+  const hero = document.getElementById('hero')
+  if (!cv || !hero || !cv.getContext) return
+  const ctx = cv.getContext('2d')
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
+  const labels = [...hero.querySelectorAll('[data-layer]')]
+  const pkgLabel = hero.querySelector('[data-pkg]')
+  const stages = [...hero.querySelectorAll('[data-stage]')]
+
+  const C = {
+    line: 'rgba(255,255,255,.94)', soft: 'rgba(255,255,255,.46)', faint: 'rgba(255,255,255,.18)',
+    top: '#083bc0', left: '#002a96', right: '#002075',
+    sTop: '#ffffff', sLeft: '#dfe6f8', sRight: '#bac8ee', sLine: 'rgba(0,47,167,.58)',
+  }
+
+  const W = 11.4, D = 5.2
+  const boxes = []
+
+  // Layer 0 (Base): 01 / BRIDGE · 18 CLI + 19 MCP TOOLS
+  boxes.push({ layer: 0, x: -W / 2 - 0.35, z: -D / 2 - 0.35, w: W + 0.7, d: D + 0.7, h: 0.56, delay: 0.04, kind: 'base' })
+
+  // Layer 1: 02 / ENGINE · YT-DLP + ISAAC-64 + XHS (9 bundled engine tiles)
+  const ec = 9, eg = 0.28, ew = (W - (ec - 1) * eg) / ec
+  for (let i = 0; i < ec; i++) {
+    boxes.push({
+      layer: 1, x: -W / 2 + i * (ew + eg), z: -D / 2 + 0.3, w: ew, d: D - 0.6, h: 0.34,
+      delay: 0.22 + i * 0.025, kind: 'engine', self: i === 1 || i === 4, i
+    })
+  }
+
+  // Layer 2: 03 / QUOTES · METAL WHISPER + FTS5 (time-coded cue index blocks)
+  const qc = 6, qr = 2, qg = 0.34
+  const qw = (W - (qc - 1) * qg) / qc, qd = (D - qg) / qr
+  for (let r = 0; r < qr; r++) {
+    for (let c = 0; c < qc; c++) {
+      const idx = r * qc + c
+      boxes.push({
+        layer: 2, x: -W / 2 + c * (qw + qg), z: -D / 2 + r * (qd + qg), w: qw, d: qd, h: 0.24,
+        delay: 0.48 + idx * 0.02, kind: 'quotes', i: idx
+      })
+    }
+  }
+
+  // Layer 3: 04 / SUBTITLES · ASS + VIDEOTOOLBOX (16:9 monitor plate)
+  boxes.push({ layer: 3, x: -W / 2, z: -D / 2, w: W, d: D, h: 0.26, delay: 0.72, kind: 'subtitles' })
+
+  // Layer 4 (Top): 05 / AI STUDIO · 7 ROLES + ACP (7 solid white Master Skill towers + 3 modality bars)
+  const sc = 7, sg = 0.44, sw = (W - (sc - 1) * sg) / sc
+  for (let i = 0; i < sc; i++) {
+    boxes.push({
+      layer: 4, x: -W / 2 + i * (sw + sg), z: -D / 2 + 0.15, w: sw, d: D * 0.56, h: 0.92,
+      delay: 0.92 + i * 0.05, kind: 'skill', self: true, i
+    })
+  }
+  const mc = 3, mg = 0.36, mw = (W - (mc - 1) * mg) / mc
+  for (let i = 0; i < mc; i++) {
+    boxes.push({
+      layer: 4, x: -W / 2 + i * (mw + mg), z: D * 0.16, w: mw, d: D * 0.32, h: 0.42,
+      delay: 1.12 + i * 0.05, kind: 'modality', self: false, i
+    })
+  }
+
+  const STACK = [0, 0.56, 0.90, 1.14, 1.40]
+  const EXPLODE = 1.62
+  const TOTAL_H = STACK[4] + 0.92
+
+  let dpr = 1, cw = 0, ch = 0, scale = 36, cx = 0, cy = 0, labelsOn = true
+  let mx = 0, my = 0, tmx = 0, tmy = 0
+  let start = performance.now(), running = false, visible = true, prog = 0
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v))
+  const easeOut = (t) => 1 - Math.pow(1 - t, 3)
+  const easeIO = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)
+
+  function resize() {
+    const r = cv.getBoundingClientRect()
+    dpr = Math.min(2, window.devicePixelRatio || 1)
+    cw = r.width; ch = r.height
+    cv.width = Math.round(cw * dpr); cv.height = Math.round(ch * dpr)
+    labelsOn = labels.length > 0 && labels[0].offsetParent !== null
+    const labelW = labelsOn ? Math.max(...labels.map((el) => el.offsetWidth)) + 48 : 0
+    const legendH = labelsOn ? 0 : 44
+    const room = Math.max(240, cw - labelW)
+    scale = Math.min(room / 15.2, (ch - legendH) / 12.6)
+    cx = room * 0.5; cy = (ch - legendH) * 0.53
+    if (!running) draw(performance.now())
+  }
+
+  function project(x, y, z, yaw, pitch) {
+    const c = Math.cos(yaw), s = Math.sin(yaw)
+    const x1 = x * c - z * s, z1 = x * s + z * c
+    const cp = Math.cos(pitch), sp = Math.sin(pitch)
+    const y2 = y * cp - z1 * sp, z2 = y * sp + z1 * cp
+    return [cx + x1 * scale, cy - y2 * scale, z2]
+  }
+
+  const FACES = [
+    { idx: [4, 5, 6, 7], n: [0, 1, 0], role: 'top' },
+    { idx: [0, 3, 2, 1], n: [0, -1, 0], role: 'bottom' },
+    { idx: [0, 1, 5, 4], n: [0, 0, -1], role: 'side' },
+    { idx: [2, 3, 7, 6], n: [0, 0, 1], role: 'side' },
+    { idx: [1, 2, 6, 5], n: [1, 0, 0], role: 'side' },
+    { idx: [3, 0, 4, 7], n: [-1, 0, 0], role: 'side' },
+  ]
+
+  function boxY(b, t, explode) {
+    let y = STACK[b.layer] + b.layer * explode - TOTAL_H / 2 - 2.0 * explode
+    if (!reduce) {
+      const k = clamp((t - b.delay) / 0.72, 0, 1)
+      y += (1 - easeOut(k)) * 6.5
+      if (b.kind === 'skill' && explode > 0.35) y += Math.sin(t * 1.4 + b.i * 0.75) * 0.06 * (explode / EXPLODE)
+    }
+    return y
+  }
+  const boxAlpha = (b, t) => (reduce ? 1 : clamp((t - b.delay) / 0.32, 0, 1))
+
+  function drawBox(b, y, yaw, pitch, alpha) {
+    if (alpha <= 0) return null
+    const { x, z, w, d, h } = b
+    const pts = [
+      [x, y, z], [x + w, y, z], [x + w, y, z + d], [x, y, z + d],
+      [x, y + h, z], [x + w, y + h, z], [x + w, y + h, z + d], [x, y + h, z + d],
+    ].map((p) => project(p[0], p[1], p[2], yaw, pitch))
+    const c = Math.cos(yaw), s = Math.sin(yaw), sp = Math.sin(pitch), cp = Math.cos(pitch)
+    ctx.globalAlpha = alpha
+    for (const f of FACES) {
+      const [nx, ny, nz] = f.n
+      const z1 = nx * s + nz * c
+      const nzr = ny * sp + z1 * cp
+      if (nzr <= 0.001) continue
+      const sx = nx * c - nz * s
+      let fill
+      if (b.self) fill = f.role === 'top' ? C.sTop : sx < 0 ? C.sLeft : C.sRight
+      else fill = f.role === 'top' ? C.top : sx < 0 ? C.left : C.right
+      ctx.beginPath()
+      f.idx.forEach((k, j) => (j ? ctx.lineTo(pts[k][0], pts[k][1]) : ctx.moveTo(pts[k][0], pts[k][1])))
+      ctx.closePath()
+      ctx.fillStyle = fill
+      ctx.fill()
+      ctx.strokeStyle = b.self ? C.sLine : b.kind === 'quotes' ? C.soft : C.line
+      ctx.lineWidth = b.kind === 'base' ? 1.4 : 1
+      ctx.stroke()
+    }
+    // Subtitle layer: bilingual double caption track bars on top
+    if (b.kind === 'subtitles') {
+      ctx.strokeStyle = C.line; ctx.lineWidth = 1.4
+      const tracks = [[0.22, 0.72, 0.78], [0.30, 0.56, 0.86]]
+      for (const [xFrac, lenFrac, zFrac] of tracks) {
+        const a = project(x + w * xFrac, y + h, z + d * zFrac, yaw, pitch)
+        const e = project(x + w * (xFrac + lenFrac * 0.62), y + h, z + d * zFrac, yaw, pitch)
+        ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(e[0], e[1]); ctx.stroke()
+      }
+    }
+    ctx.globalAlpha = 1
+    return pts
+  }
+
+  function dashedBox(x0, y0, z0, w, h, d, yaw, pitch, alpha) {
+    const P8 = [
+      [x0, y0, z0], [x0 + w, y0, z0], [x0 + w, y0, z0 + d], [x0, y0, z0 + d],
+      [x0, y0 + h, z0], [x0 + w, y0 + h, z0], [x0 + w, y0 + h, z0 + d], [x0, y0 + h, z0 + d],
+    ].map((p) => project(p[0], p[1], p[2], yaw, pitch))
+    const E = [[0, 1], [1, 2], [2, 3], [3, 0], [4, 5], [5, 6], [6, 7], [7, 4], [0, 4], [1, 5], [2, 6], [3, 7]]
+    ctx.save(); ctx.globalAlpha = alpha; ctx.setLineDash([5, 5]); ctx.strokeStyle = C.line; ctx.lineWidth = 1
+    for (const [a, b] of E) { ctx.beginPath(); ctx.moveTo(P8[a][0], P8[a][1]); ctx.lineTo(P8[b][0], P8[b][1]); ctx.stroke() }
+    ctx.restore()
+    return P8
+  }
+
+  function livery(x0, yb, yt, zf, w, yaw, pitch, alpha) {
+    if (alpha <= 0) return
+    const p0 = project(x0, yb, zf, yaw, pitch), p1 = project(x0 + w, yb, zf, yaw, pitch), p3 = project(x0, yt, zf, yaw, pitch)
+    const TW = 1000, TH = (1000 * (yt - yb)) / w
+    const ux = (p1[0] - p0[0]) / TW, uy = (p1[1] - p0[1]) / TW
+    const vx = (p0[0] - p3[0]) / TH, vy = (p0[1] - p3[1]) / TH
+    ctx.save()
+    ctx.setTransform(ux * dpr, uy * dpr, vx * dpr, vy * dpr, p3[0] * dpr, p3[1] * dpr)
+    ctx.globalAlpha = alpha
+    ctx.fillStyle = '#fff'
+    const fs = TH * 0.56
+    ctx.font = `600 ${fs}px Inter, Arial, sans-serif`
+    ctx.textBaseline = 'alphabetic'
+    ctx.fillText('sdown', 46, TH * 0.52 + fs * 0.34)
+    ctx.textAlign = 'right'
+    ctx.font = `500 ${TH * 0.14}px "JetBrains Mono", ui-monospace, monospace`
+    ctx.globalAlpha = alpha * 0.8
+    ctx.fillText('v0.3.0 · ARM64 · SOPC', TW - 46, TH * 0.52 + fs * 0.34)
+    ctx.restore()
+  }
+
+  function draw(now) {
+    const t = (now - start) / 1000
+    mx += (tmx - mx) * 0.06; my += (tmy - my) * 0.06
+    const yaw = -0.58 + (reduce ? 0 : Math.sin(t * 0.18) * 0.18) + mx * 0.32
+    const pitch = 0.56 + my * 0.11
+    const asm = easeIO(clamp((prog - 0.1) / 0.62, 0, 1))
+    const explode = EXPLODE * (1 - asm)
+
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    ctx.clearRect(0, 0, cw, ch)
+
+    if (explode > 0.05) {
+      const yTop = STACK[4] + 4 * explode - TOTAL_H / 2 - 2.0 * explode + 0.92
+      const yBot = -TOTAL_H / 2 - 2.0 * explode
+      ctx.save(); ctx.setLineDash([2, 6]); ctx.strokeStyle = C.faint; ctx.lineWidth = 1
+      for (const [gx, gz] of [[-W / 2, -D / 2], [W / 2, -D / 2], [W / 2, D / 2], [-W / 2, D / 2]]) {
+        const a = project(gx, yBot, gz, yaw, pitch), e = project(gx, yTop + 0.4, gz, yaw, pitch)
+        ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(e[0], e[1]); ctx.stroke()
+      }
+      ctx.restore()
+    }
+
+    const anchors = []
+    for (let L = 0; L <= 4; L++) {
+      const list = boxes.filter((b) => b.layer === L).map((b) => {
+        const y = boxY(b, t, explode)
+        const cz = project(b.x + b.w / 2, y + b.h / 2, b.z + b.d / 2, yaw, pitch)[2]
+        return { b, y, cz }
+      }).sort((p, q) => p.cz - q.cz)
+      let right = null
+      for (const { b, y } of list) {
+        const pts = drawBox(b, y, yaw, pitch, boxAlpha(b, t))
+        if (pts) for (const p of pts.slice(4)) if (!right || p[0] > right[0]) right = p
+      }
+      anchors[L] = right
+    }
+
+    let pkgPts = null
+    if (asm > 0.55) {
+      const a = (asm - 0.55) / 0.45
+      const pad = 0.42 + (1 - a) * 0.72
+      const y0 = -TOTAL_H / 2
+      pkgPts = dashedBox(-W / 2 - pad, y0 - pad, -D / 2 - pad, W + pad * 2, TOTAL_H + pad * 2, D + pad * 2, yaw, pitch, a)
+      const shut = clamp((asm - 0.8) / 0.2, 0, 1)
+      if (shut > 0) drawBox({ x: -W / 2 - pad, z: -D / 2 - pad, w: W + pad * 2, d: D + pad * 2, h: TOTAL_H + pad * 2, kind: 'pkg' }, y0 - pad, yaw, pitch, shut)
+      livery(-W / 2 - pad, y0 - pad, TOTAL_H / 2 + pad, D / 2 + pad, W + pad * 2, yaw, pitch, shut)
+    }
+
+    const labelX = Math.max(...anchors.filter(Boolean).map((p) => p[0])) + 28
+    labels.forEach((el) => {
+      const L = +el.dataset.layer, p = anchors[L]
+      const op = (1 - clamp(asm * 1.9, 0, 1)) * (reduce ? 1 : clamp((t - 0.45 - L * 0.16) / 0.5, 0, 1))
+      el.style.opacity = op.toFixed(3)
+      if (!p || op <= 0.01 || !labelsOn) return
+      el.style.transform = `translate(${labelX + 10}px, ${p[1] - 12}px)`
+      ctx.save(); ctx.globalAlpha = op; ctx.strokeStyle = C.soft; ctx.lineWidth = 1
+      ctx.beginPath(); ctx.moveTo(p[0] + 4, p[1]); ctx.lineTo(labelX, p[1]); ctx.stroke()
+      ctx.fillStyle = C.line; ctx.fillRect(p[0] + 1, p[1] - 2, 4, 4)
+      ctx.restore()
+    })
+
+    if (pkgLabel) {
+      const op = pkgPts ? clamp((asm - 0.72) / 0.28, 0, 1) : 0
+      pkgLabel.style.opacity = op.toFixed(3)
+      if (pkgPts && op > 0.01) {
+        const tr = pkgPts.slice(4).reduce((m, p) => (p[0] > m[0] ? p : m))
+        pkgLabel.style.transform = `translate(${Math.min(tr[0] + 16, cw - pkgLabel.offsetWidth - 4)}px, ${tr[1] - 10}px)`
+      }
+    }
+
+    // 4-stage indicator: smoothly tracks scroll when scrolling, or cycles gently at top
+    const activeStage = prog > 0.04 ? Math.min(3, Math.floor(prog * 4.2)) : (reduce ? 0 : Math.floor(t / 3.4) % 4)
+    stages.forEach((el) => el.classList.toggle('on', Number(el.dataset.stage) === activeStage))
+  }
+
+  function loop(now) {
+    if (!running) return
+    draw(now)
+    requestAnimationFrame(loop)
+  }
+  function setRunning(on) {
+    if (reduce) { running = false; draw(performance.now() + 1e6); return }
+    if (on && !running) { running = true; requestAnimationFrame(loop) } else if (!on) running = false
+  }
+  function onScroll() {
+    const r = hero.getBoundingClientRect()
+    const span = Math.max(1, hero.offsetHeight - innerHeight)
+    prog = clamp(-r.top / span, 0, 1)
+    if (reduce) draw(performance.now() + 1e6)
+  }
+
+  hero.addEventListener('pointermove', (e) => {
+    const r = cv.getBoundingClientRect()
+    tmx = clamp(((e.clientX - r.left) / r.width) * 2 - 1, -1, 1)
+    tmy = clamp(((e.clientY - r.top) / r.height) * 2 - 1, -1, 1)
+  }, { passive: true })
+  hero.addEventListener('pointerleave', () => { tmx = 0; tmy = 0 })
+  addEventListener('scroll', onScroll, { passive: true })
+  addEventListener('resize', resize)
+  new IntersectionObserver(([e]) => { visible = e.isIntersecting; setRunning(visible && !document.hidden) }).observe(hero)
+  document.addEventListener('visibilitychange', () => setRunning(visible && !document.hidden))
+  resize(); onScroll(); setRunning(true)
+})()
+</script>
+<script>
+(() => {
+  // 顶栏深浅自适应
+  const bar = document.getElementById('bar')
+  const darks = [document.getElementById('hero'), document.getElementById('download'), document.querySelector('.statement')]
+  function paintBar() {
+    const y = 32
+    const onDark = darks.some((el) => { if (!el) return false; const r = el.getBoundingClientRect(); return r.top <= y && r.bottom > y })
+    bar.classList.toggle('on-dark', onDark); bar.classList.toggle('on-light', !onDark)
+  }
+  addEventListener('scroll', paintBar, { passive: true }); paintBar()
+
+  // 进场显示
+  const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target) } }), { rootMargin: '0px 0px -6% 0px' })
+  document.querySelectorAll('.reveal').forEach((el) => io.observe(el))
+
+  // 能力矩阵 Tab 切换
+  const tabs = [...document.querySelectorAll('[data-tab]')]
+  const panels = [...document.querySelectorAll('[data-panel]')]
+  tabs.forEach((tab) => {
+    tab.addEventListener('click', () => {
+      const target = tab.dataset.tab
+      tabs.forEach((t) => { const on = t === tab; t.classList.toggle('on', on); t.setAttribute('aria-selected', String(on)) })
+      panels.forEach((p) => p.classList.toggle('on', p.dataset.panel === target))
+    })
+  })
+
+  // 复制命令
+  function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text)
+    const ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0'
+    document.body.appendChild(ta); ta.select()
+    try { document.execCommand('copy') } finally { ta.remove() }
+    return Promise.resolve()
+  }
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-copy]'); if (!btn) return
+    const src = document.getElementById(btn.dataset.copy); if (!src) return
+    const label = btn.querySelector('span'); const old = label ? label.textContent : ''
+    copyText(src.textContent.trim()).then(() => {
+      btn.classList.add('done'); if (label) label.textContent = '已复制'
+      setTimeout(() => { btn.classList.remove('done'); if (label) label.textContent = old }, 2200)
+    }, () => { if (label) label.textContent = '请手动复制' })
+  })
+
+  // 登机牌装饰条码
+  const bc = document.getElementById('barcode')
+  if (bc) {
+    let h = 0, x = 0, out = ''
+    for (const ch of 'SDOWN-0.3.0 SOPC ARM64') h = (h * 31 + ch.charCodeAt(0)) >>> 0
+    while (x < 120) {
+      h = (h * 1103515245 + 12345) >>> 0
+      const w = 0.6 + ((h >>> 8) % 4) * 0.7
+      out += `<rect x="${x.toFixed(2)}" y="0" width="${w.toFixed(2)}" height="40" fill="currentColor"/>`
+      x += w + 0.8 + ((h >>> 16) % 3) * 0.7
+    }
+    bc.innerHTML = out
+  }
+
+  // 动态读取 /release.json 的真实文件大小与 SHA-256
+  const meta = document.getElementById('dl-meta')
+  const dmgLink = document.getElementById('dmg-link')
+  if (meta && location.protocol.startsWith('http')) {
+    fetch('/release.json', { cache: 'no-cache' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((rel) => {
+        if (!rel) return
+        if (dmgLink && rel.downloadUrl) dmgLink.setAttribute('href', rel.downloadUrl)
+        const parts = []
+        if (rel.version) parts.push('v' + rel.version)
+        if (rel.sizeHuman) parts.push(rel.sizeHuman)
+        else if (rel.sizeBytes) parts.push((rel.sizeBytes / 1024 / 1024).toFixed(1) + ' MB')
+        if (rel.sha256 && rel.sha256.length >= 12) {
+          parts.push('SHA-256 ' + rel.sha256.slice(0, 12) + '…')
+          meta.title = 'SHA-256: ' + rel.sha256
+        }
+        if (parts.length) meta.textContent = parts.join(' · ')
+      })
+      .catch(() => {})
+  }
+})()
+</script>
+</body>
+</html>

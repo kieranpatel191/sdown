@@ -1,0 +1,1035 @@
+/* 全局浮层系统（sdown v2 轻玻璃 & 深色模式自适应）：
+ * 1. QuickLookModal（空格键影院级速览 + 声学波形 I/O 毫秒级快切）
+ * 2. CommandPalette（Raycast 级 ⌘K 全能指令胶囊：链接秒解 / 跨库台词秒搜 / 快捷动作）
+ * 3. DropPortal（全局磁吸文件与链接投递门户 + 导入后快捷分流条）
+ * 4. 侧栏呼吸减负：静默索引胶囊徽章 + 收拢式一行上手指南胶囊
+ * 严守规范：全程 tabular-nums、显式属性过渡、仅用 ease-out 曲线，完整支持减少动效与减少透明度。 */
+
+/* ==========================================================================
+ * 1. QuickLookModal — 空格键影院级速览与 I/O 波形快切
+ * ========================================================================== */
+
+.cp-ql-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 62;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: var(--scrim);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  animation: cp-ov-fade 160ms var(--ease-out-quint);
+}
+
+.cp-ql-modal {
+  position: relative;
+  width: min(880px, calc(100vw - 36px));
+  max-height: calc(100vh - 36px);
+  display: flex;
+  flex-direction: column;
+  border-radius: 18px;
+  background: var(--glass-strong);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--glass-edge), var(--sh-dialog);
+  overflow: hidden;
+  color: var(--ink);
+  animation: cp-ov-pop 190ms var(--ease-out-quint);
+}
+
+.cp-ql-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px 12px 18px;
+  border-bottom: 1px solid var(--line);
+  min-width: 0;
+}
+
+.cp-ql-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.cp-ql-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cp-ql-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cp-ql-meta .sep {
+  opacity: 0.45;
+}
+
+.cp-ql-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  flex: none;
+}
+
+.cp-ql-act {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 99px;
+  background: var(--hover);
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 540;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color var(--t-hover) var(--ease-out-quad),
+    color var(--t-hover) var(--ease-out-quad),
+    transform var(--t-press) var(--ease-out-quad);
+}
+
+.cp-ql-act:hover {
+  background: var(--select);
+  color: var(--ink);
+}
+
+.cp-ql-act:active {
+  transform: scale(0.97);
+}
+
+.cp-ql-act.primary-soft {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-weight: 580;
+}
+
+.cp-ql-act.primary-soft:hover {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.cp-ql-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: calc(100vh - 230px);
+  background: #0d0d10;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  user-select: none;
+  cursor: pointer;
+}
+
+.cp-ql-video,
+.cp-ql-poster {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.cp-ql-poster.is-sim {
+  object-fit: cover;
+  opacity: 0.92;
+}
+
+.cp-ql-audio-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 13px;
+}
+
+.cp-ql-play-badge {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: rgba(20, 20, 24, 0.68);
+  color: #ffffff;
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.22), 0 10px 28px rgba(0, 0, 0, 0.4);
+  pointer-events: none;
+  opacity: 0;
+  transform: scale(0.92);
+  transition:
+    opacity 150ms var(--ease-out-quint),
+    transform 150ms var(--ease-out-quint);
+}
+
+.cp-ql-stage[data-paused="true"] .cp-ql-play-badge {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.cp-ql-caption {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  max-width: min(86%, 720px);
+  padding: 6px 14px;
+  border-radius: 10px;
+  background: rgba(14, 14, 18, 0.76);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.14), 0 6px 20px rgba(0, 0, 0, 0.36);
+  color: #ffffff;
+  font-size: 14.5px;
+  line-height: 1.42;
+  text-align: center;
+  pointer-events: none;
+  white-space: pre-line;
+}
+
+.cp-ql-sim-pill {
+  position: absolute;
+  top: 12px;
+  left: 14px;
+  padding: 3px 9px;
+  border-radius: 99px;
+  background: rgba(18, 18, 22, 0.62);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  color: rgba(255, 255, 255, 0.78);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+/* 底部声学波形与 I/O 快切甲板 */
+.cp-ql-deck {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 18px 14px;
+  background: color-mix(in srgb, var(--card) 70%, transparent);
+}
+
+.cp-ql-wave-wrap {
+  position: relative;
+  height: 44px;
+  border-radius: 10px;
+  background: var(--well);
+  padding: 6px 8px;
+  display: flex;
+  align-items: center;
+  cursor: ew-resize;
+  user-select: none;
+  touch-action: none;
+  overflow: hidden;
+  box-shadow: inset 0 0 0 0.5px var(--line);
+}
+
+.cp-ql-wave-bars {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  align-items: center;
+  gap: 2px;
+}
+
+.cp-ql-wave-bar {
+  width: 100%;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--ink) 22%, transparent);
+  transition: background-color 90ms linear;
+}
+
+.cp-ql-wave-bar[data-past="true"] {
+  background: color-mix(in srgb, var(--ink) 56%, transparent);
+}
+
+.cp-ql-wave-bar[data-in-range="true"] {
+  background: var(--accent);
+}
+
+.cp-ql-range-band {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 0;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  border-left: 2px solid var(--accent);
+  border-right: 2px solid var(--accent);
+  pointer-events: none;
+}
+
+.cp-ql-pin {
+  position: absolute;
+  top: 3px;
+  z-index: 3;
+  transform: translateX(-50%);
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--accent);
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
+}
+
+.cp-ql-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 2;
+  width: 2px;
+  background: var(--ink);
+  transform: translateX(-1px);
+  pointer-events: none;
+  box-shadow: 0 0 4px rgba(0, 0, 0, 0.25);
+}
+
+.cp-ql-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.cp-ql-transport {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cp-ql-tc {
+  font-size: 12.5px;
+  font-weight: 560;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  min-width: 96px;
+}
+
+.cp-ql-tc .tot {
+  color: var(--ink-3);
+  font-weight: 400;
+}
+
+.cp-ql-io-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.cp-ql-chip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--well);
+  color: var(--ink-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  box-shadow: inset 0 0 0 0.5px var(--line-2);
+  transition:
+    background-color var(--t-hover) var(--ease-out-quad),
+    color var(--t-hover) var(--ease-out-quad),
+    transform var(--t-press) var(--ease-out-quad);
+}
+
+.cp-ql-chip-btn:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.cp-ql-chip-btn:active {
+  transform: scale(0.97);
+}
+
+.cp-ql-chip-btn[data-active="true"] {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 42%, transparent);
+}
+
+.cp-ql-chip-btn kbd {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--hover);
+  color: inherit;
+}
+
+.cp-ql-slice-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 13px;
+  border: 0;
+  border-radius: 99px;
+  background: var(--accent);
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition:
+    opacity var(--t-hover) var(--ease-out-quad),
+    transform var(--t-press) var(--ease-out-quad);
+}
+
+.cp-ql-slice-btn:hover:not(:disabled) {
+  opacity: 0.92;
+}
+
+.cp-ql-slice-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.cp-ql-slice-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.cp-ql-hints {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 11.5px;
+  color: var(--ink-4);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ==========================================================================
+ * 2. CommandPalette — Raycast 级 ⌘K 全能指令与秒搜胶囊
+ * ========================================================================== */
+
+.cp-cmdk-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 72;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: min(13vh, 108px) 16px 24px;
+  background: var(--scrim);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  animation: cp-ov-fade 140ms var(--ease-out-quint);
+}
+
+.cp-cmdk-panel {
+  width: min(640px, calc(100vw - 32px));
+  max-height: min(520px, calc(100vh - 140px));
+  display: flex;
+  flex-direction: column;
+  border-radius: 16px;
+  background: var(--glass-strong);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--glass-edge), var(--sh-dialog);
+  overflow: hidden;
+  color: var(--ink);
+  animation: cp-ov-pop 170ms var(--ease-out-quint);
+}
+
+.cp-cmdk-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 52px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--line);
+  flex: none;
+}
+
+.cp-cmdk-bar > svg {
+  color: var(--ink-3);
+  flex: none;
+}
+
+.cp-cmdk-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--ink);
+  font: 15px/1.4 var(--font);
+}
+
+.cp-cmdk-input::placeholder {
+  color: var(--ink-4);
+}
+
+.cp-cmdk-esc {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--hover);
+  color: var(--ink-3);
+  font-family: var(--mono);
+  font-size: 11px;
+  border: 0;
+  cursor: pointer;
+}
+
+/* URL 实时预检头卡 */
+.cp-cmdk-probe {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 10px 12px 4px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: var(--sh-card);
+}
+
+.cp-cmdk-probe-thumb {
+  width: 72px;
+  height: 42px;
+  border-radius: 7px;
+  overflow: hidden;
+  background: var(--well);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+
+.cp-cmdk-probe-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.cp-cmdk-probe-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.cp-cmdk-probe-title-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.cp-cmdk-probe-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cp-cmdk-dup-badge {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--ok) 14%, transparent);
+  color: var(--ok);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.cp-cmdk-probe-sub {
+  font-size: 12px;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cp-cmdk-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px 8px 8px;
+}
+
+.cp-cmdk-sec {
+  padding: 8px 10px 4px;
+  font-size: 11.5px;
+  font-weight: 560;
+  color: var(--ink-3);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-variant-numeric: tabular-nums;
+}
+
+.cp-cmdk-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.cp-cmdk-item[data-active="true"] {
+  background: var(--select);
+}
+
+.cp-cmdk-ico {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: var(--well);
+  color: var(--ink-2);
+  display: grid;
+  place-items: center;
+  flex: none;
+  font-size: 13px;
+}
+
+.cp-cmdk-item[data-active="true"] .cp-cmdk-ico {
+  background: var(--card);
+  color: var(--accent);
+  box-shadow: var(--sh-card);
+}
+
+.cp-cmdk-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.cp-cmdk-label {
+  font-size: 13.5px;
+  font-weight: 520;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.cp-cmdk-sub {
+  font-size: 12px;
+  color: var(--ink-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.cp-cmdk-trail {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--ink-4);
+  font-variant-numeric: tabular-nums;
+}
+
+.cp-cmdk-mini-btn {
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 0;
+  background: var(--hover);
+  color: var(--ink-2);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.cp-cmdk-mini-btn:hover {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.cp-cmdk-empty {
+  padding: 28px 16px;
+  text-align: center;
+  color: var(--ink-3);
+  font-size: 13px;
+}
+
+.cp-cmdk-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 14px;
+  border-top: 1px solid var(--line);
+  font-size: 11.5px;
+  color: var(--ink-3);
+  background: color-mix(in srgb, var(--well) 55%, transparent);
+}
+
+.cp-cmdk-foot-keys {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.cp-cmdk-foot kbd {
+  font-family: var(--mono);
+  font-size: 11px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--card);
+  box-shadow: 0 0 0 0.5px var(--line-2);
+  margin-right: 3px;
+}
+
+/* ==========================================================================
+ * 3. DropPortal — 全局磁吸投递门户 + 导入完成分流浮卡
+ * ========================================================================== */
+
+.cp-drop-portal {
+  position: fixed;
+  inset: 0;
+  z-index: 82;
+  display: grid;
+  place-items: center;
+  padding: 28px;
+  background: color-mix(in srgb, var(--main) 64%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(1.6);
+  backdrop-filter: blur(18px) saturate(1.6);
+  pointer-events: none;
+  animation: cp-ov-fade 140ms var(--ease-out-quint);
+}
+
+.cp-drop-card {
+  width: min(460px, calc(100vw - 48px));
+  padding: 32px 28px;
+  border-radius: 22px;
+  background: var(--glass-strong);
+  box-shadow:
+    var(--glass-edge),
+    var(--sh-dialog),
+    0 0 0 1.5px color-mix(in srgb, var(--accent) 45%, transparent);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+  animation: cp-ov-pop 180ms var(--ease-out-quint);
+}
+
+.cp-drop-orb {
+  width: 52px;
+  height: 52px;
+  border-radius: 16px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  display: grid;
+  place-items: center;
+  margin-bottom: 4px;
+}
+
+.cp-drop-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 640;
+  color: var(--ink);
+  letter-spacing: -0.01em;
+}
+
+.cp-drop-sub {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--accent-ink);
+  font-weight: 540;
+}
+
+.cp-drop-files {
+  margin-top: 4px;
+  padding: 4px 11px;
+  border-radius: 99px;
+  background: var(--well);
+  color: var(--ink-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 导入成功后的交互分流微卡 */
+.cp-import-dock {
+  position: fixed;
+  right: 20px;
+  bottom: 22px;
+  z-index: 68;
+  width: min(420px, calc(100vw - 32px));
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--glass-strong);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--glass-edge), var(--sh-float);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  animation: cp-ov-pop 180ms var(--ease-out-quint);
+}
+
+.cp-import-dock-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cp-import-dock-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cp-import-dock-acts {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.cp-import-dock-btn {
+  height: 27px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--well);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 540;
+  cursor: pointer;
+  transition:
+    background-color var(--t-hover) var(--ease-out-quad),
+    transform var(--t-press) var(--ease-out-quad);
+}
+
+.cp-import-dock-btn:hover {
+  background: var(--select);
+}
+
+.cp-import-dock-btn:active {
+  transform: scale(0.97);
+}
+
+.cp-import-dock-btn.accent {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.cp-import-dock-btn.accent:hover {
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+}
+
+/* ==========================================================================
+ * 4. Sidebar 呼吸减负：静默台词索引胶囊 & 收拢式一行上手指南
+ * ========================================================================== */
+
+.cp-side-idx-pill {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.cp-side-idx-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: cp-idx-breathe 1.6s var(--ease-in-out-cubic) infinite;
+}
+
+@keyframes cp-idx-breathe {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.35;
+    transform: scale(0.84);
+  }
+}
+
+.cp-ck-compact {
+  margin: 10px 0 2px;
+  padding: 2px 4px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--card) 58%, transparent);
+  box-shadow: 0 0 0 0.5px var(--line);
+}
+
+.cp-ck-pill-bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 30px;
+}
+
+.cp-ck-pill-toggle {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  cursor: pointer;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .cp-ck-pill-toggle:hover {
+    background: var(--hover);
+  }
+}
+
+.cp-ck-pill-title {
+  font-size: 12.5px;
+  font-weight: 560;
+  color: var(--ink-2);
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cp-ck-pill-num {
+  font-size: 11.5px;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.cp-ck-pill-chev {
+  font-size: 11px;
+  color: var(--ink-4);
+  transition: transform 160ms var(--ease-out-quint);
+}
+
+.cp-ck-pill-toggle[aria-expanded="true"] .cp-ck-pill-chev {
+  transform: rotate(180deg);
+}
+
+.cp-ck-compact ul {
+  list-style: none;
+  margin: 0;
+  padding: 2px 0 4px;
+}
+
+/* ==========================================================================
+ * 动画与系统辅助偏好适配
+ * ========================================================================== */
+
+@keyframes cp-ov-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes cp-ov-pop {
+  from {
+    opacity: 0;
+    transform: translateY(var(--enter-shift)) scale(0.98);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cp-ql-backdrop,
+  .cp-ql-modal,
+  .cp-cmdk-backdrop,
+  .cp-cmdk-panel,
+  .cp-drop-portal,
+  .cp-drop-card,
+  .cp-import-dock {
+    animation-name: cp-ov-fade;
+  }
+  .cp-side-idx-dot {
+    animation: none;
+  }
+  .cp-ql-act:active,
+  .cp-ql-chip-btn:active,
+  .cp-ql-slice-btn:active,
+  .cp-import-dock-btn:active {
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .cp-ql-modal,
+  .cp-cmdk-panel,
+  .cp-drop-card,
+  .cp-import-dock {
+    background: var(--card);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}

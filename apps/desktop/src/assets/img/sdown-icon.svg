@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="512" height="512">
+  <defs>
+    <linearGradient id="sd-bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#2B2D33"/>
+      <stop offset="48%" stop-color="#17181C"/>
+      <stop offset="100%" stop-color="#0B0C0F"/>
+    </linearGradient>
+    <radialGradient id="sd-glow" cx="50%" cy="77%" r="28%">
+      <stop offset="0%" stop-color="#007AFF" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#007AFF" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="64" height="64" rx="14.8" fill="url(#sd-bg)"/>
+  <rect width="64" height="64" rx="14.8" fill="url(#sd-glow)"/>
+  <rect x="0.7" y="0.7" width="62.6" height="62.6" rx="14.2" fill="none" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="1"/>
+  <path d="M40.5 15.2H27C22.8 15.2 20.5 17.5 20.5 20.5C20.5 23.5 22.8 25.8 27 25.8H29.2C31 25.8 32 26.8 32 28.6V40.3M24.4 33.6L32 41.2L39.6 33.6" fill="none" stroke="#FFFFFF" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="20.4" y="46.8" width="23.2" height="4.5" rx="2.25" fill="#007AFF"/>
+</svg>

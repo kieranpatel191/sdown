@@ -1,0 +1,1074 @@
+/* 台词快切（#/quotes）：跨视频搜台词秒切与金句混剪工作台
+ * 严格遵循 Captae 第二版轻玻璃规范（docs/design/README.md）与动效规范（docs/MOTION.md）：
+ * - 主区 #f7f7f7，实心白卡 #ffffff（14px 圆角），右侧详情浮卡（16px 圆角）
+ * - 轻玻璃仅用于顶栏（.cp-topbar）与底部多选工具条（.qt-batch）
+ * - 全部时间码与统计数字强制 tabular-nums；严禁 ease-in、transition: all 与 backdrop-filter 动画 */
+
+.cp-quotes .cp-topbar .mid {
+  margin-left: 4px;
+  min-width: 0;
+  flex-shrink: 1;
+}
+
+.qt-asset-select {
+  width: 192px;
+}
+
+@media (max-width: 1080px) {
+  .qt-asset-select {
+    width: 152px;
+  }
+}
+
+@media (max-width: 780px) {
+  .cp-quotes .cp-topbar .mid {
+    display: none;
+  }
+}
+
+.qt-col {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: 112px;
+}
+
+.qt-col[data-batch="true"] {
+  padding-bottom: 136px;
+}
+
+/* ---------------- 顶部搜索与灵感词白卡 ---------------- */
+.qt-hero {
+  background: var(--card);
+  border-radius: var(--r-lg);
+  box-shadow: var(--sh-card);
+  padding: 14px 16px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.qt-hero-search .ui-tf__box {
+  border-radius: 12px;
+}
+
+.qt-kbd {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: var(--well);
+  color: var(--ink-3);
+  font: 500 11px/1 var(--mono);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.qt-try-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-height: 24px;
+}
+
+.qt-try-label {
+  font-size: 12px;
+  color: var(--ink-3);
+  margin-right: 2px;
+}
+
+.qt-try-chip {
+  height: 24px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 99px;
+  background: var(--well);
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    background-color var(--t-hover) ease,
+    color var(--t-hover) ease,
+    transform var(--t-press) var(--ease-out-quad);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .qt-try-chip:hover {
+    background: var(--select);
+    color: var(--ink);
+  }
+}
+
+.qt-try-chip:active {
+  transform: scale(0.97);
+}
+
+/* 窄屏顶栏隐藏分段控件时，搜索卡底部承接切片余量切换 */
+.qt-mobile-pad {
+  display: none;
+  padding-top: 2px;
+}
+
+@media (max-width: 780px) {
+  .qt-mobile-pad {
+    display: block;
+  }
+}
+
+/* ---------------- 列表分节头（浏览态 / 搜索结果态） ---------------- */
+.qt-sec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 2px 4px 0;
+}
+
+.qt-sec-title {
+  font-size: 12.5px;
+  font-weight: 560;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.qt-sec-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.qt-link-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-ink);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: opacity var(--t-hover) ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .qt-link-btn:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+}
+
+.qt-link-btn:disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+/* ---------------- 视频分组台词卡 ---------------- */
+.qt-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.qt-group {
+  background: var(--card);
+  border-radius: var(--r-lg);
+  box-shadow: var(--sh-card);
+  overflow: hidden;
+}
+
+.qt-group-head {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 11px 14px;
+  border-bottom: 0.5px solid var(--line);
+}
+
+.qt-group-thumb {
+  width: 56px;
+  height: 32px;
+  border-radius: 6px;
+  overflow: hidden;
+  flex-shrink: 0;
+  position: relative;
+  background: var(--well);
+  display: grid;
+  place-items: center;
+  color: var(--ink-3);
+}
+
+.qt-group-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.qt-group-info {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.qt-group-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.qt-group-sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+}
+
+.qt-group-sub .dot {
+  opacity: 0.5;
+}
+
+.qt-group-links {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.qt-jump-pill {
+  height: 26px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 99px;
+  background: var(--well);
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color var(--t-hover) ease,
+    color var(--t-hover) ease,
+    transform var(--t-press) var(--ease-out-quad);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .qt-jump-pill:hover {
+    background: var(--select);
+    color: var(--ink);
+  }
+}
+
+.qt-jump-pill:active {
+  transform: scale(0.97);
+}
+
+/* ---------------- 单条台词行 ---------------- */
+.qt-rows {
+  display: flex;
+  flex-direction: column;
+}
+
+.qt-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 14px;
+  border-top: 0.5px solid var(--line);
+  cursor: pointer;
+}
+
+.qt-row:first-child {
+  border-top: 0;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .qt-row:hover {
+    background: var(--hover);
+  }
+}
+
+.qt-row[data-active="true"] {
+  background: var(--accent-soft);
+}
+
+.qt-row-check {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+}
+
+.qt-tc {
+  flex-shrink: 0;
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 99px;
+  background: var(--well);
+  color: var(--ink-2);
+  font: 500 11.5px/1 var(--mono);
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  transition:
+    background-color var(--t-hover) ease,
+    color var(--t-hover) ease,
+    transform var(--t-press) var(--ease-out-quad);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .qt-tc:hover {
+    background: var(--select);
+    color: var(--ink);
+  }
+}
+
+.qt-row[data-active="true"] .qt-tc {
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.qt-tc:active {
+  transform: scale(0.96);
+}
+
+.qt-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 13.5px;
+  line-height: 1.48;
+  color: var(--ink);
+  word-break: break-word;
+}
+
+.qt-mark {
+  background: rgba(0, 122, 255, 0.16);
+  color: var(--accent-ink);
+  font-weight: 600;
+  padding: 1px 3px;
+  border-radius: 4px;
+}
+
+:root[data-theme="dark"] .qt-mark {
+  background: rgba(10, 132, 255, 0.28);
+  color: #6eb6ff;
+}
+
+.qt-row-end {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: 4px;
+}
+
+.qt-range-hint {
+  font-size: 11.5px;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.qt-row-poster {
+  height: 26px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 99px;
+  background: var(--well);
+  color: var(--ink-2);
+  font-size: 11.5px;
+  font-weight: 540;
+  cursor: pointer;
+  white-space: nowrap;
+  opacity: 0;
+  transition:
+    opacity var(--t-hover) ease,
+    background-color var(--t-hover) ease,
+    color var(--t-hover) ease,
+    transform var(--t-press) var(--ease-out-quad);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .qt-row:hover .qt-row-poster {
+    opacity: 1;
+  }
+  .qt-row-poster:hover {
+    background: var(--select);
+    color: var(--ink);
+  }
+}
+
+.qt-row[data-active="true"] .qt-row-poster,
+.qt-row:focus-within .qt-row-poster {
+  opacity: 1;
+}
+
+.qt-row-poster:active {
+  transform: scale(0.96);
+}
+
+@media (max-width: 720px) {
+  .qt-range-hint,
+  .qt-group-links .qt-jump-lib {
+    display: none;
+  }
+}
+
+.qt-group-more {
+  padding: 8px 14px;
+  border-top: 0.5px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* ---------------- 空态与未索引底部引导卡 ---------------- */
+.qt-empty-card {
+  background: var(--card);
+  border-radius: var(--r-lg);
+  box-shadow: var(--sh-card);
+  padding: 28px 20px;
+}
+
+.qt-untranscribed {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 14px;
+  border-radius: var(--r-lg);
+  background: var(--card);
+  box-shadow: var(--sh-card);
+}
+
+.qt-untranscribed .ico {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.qt-untranscribed .txt {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------------- 底部跨视频多选毛玻璃工具条 ---------------- */
+.qt-batch-wrap {
+  position: absolute;
+  left: 22px;
+  right: 18px;
+  bottom: 16px;
+  z-index: 6;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.qt-batch {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 100%;
+  padding: 6px 8px 6px 14px;
+  border-radius: var(--r-xl);
+  background: var(--glass-strong);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--glass-edge), var(--glass-shadow);
+}
+
+.qt-batch-summary {
+  margin-right: 4px;
+  font-size: 13px;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.qt-batch-summary b {
+  color: var(--ink);
+  font-weight: 620;
+}
+
+.qt-batch-sep {
+  width: 1px;
+  height: 18px;
+  margin: 0 2px;
+  background: var(--line-2);
+}
+
+/* ---------------- 右侧浮卡（预览 + 微调裁切尺 + 上下文对照 + 快切记录） ---------------- */
+.qt-dcard {
+  padding: 10px 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.qt-stage {
+  aspect-ratio: 16 / 9;
+  border-radius: var(--r-md);
+  overflow: hidden;
+  position: relative;
+  background: #1a1a1d;
+}
+
+.qt-stage video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  background: #000000;
+}
+
+.qt-stage-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.qt-stage-audio {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: var(--well);
+  color: var(--ink-2);
+}
+
+.qt-stage-audio audio {
+  width: calc(100% - 24px);
+  height: 32px;
+}
+
+.qt-seek-badge {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 2;
+  height: 23px;
+  padding: 0 9px;
+  border-radius: 99px;
+  background: rgba(20, 20, 24, 0.76);
+  color: #ffffff;
+  font: 500 11.5px/23px var(--mono);
+  font-variant-numeric: tabular-nums;
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.18);
+  pointer-events: none;
+}
+
+.qt-play-trigger {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(22, 22, 26, 0.74);
+  color: #ffffff;
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.24), 0 4px 14px rgba(0, 0, 0, 0.28);
+  cursor: pointer;
+  z-index: 2;
+  transition:
+    background-color var(--t-hover) ease,
+    transform var(--t-press) var(--ease-out-quad);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .qt-play-trigger:hover {
+    background: rgba(22, 22, 26, 0.88);
+  }
+}
+
+.qt-play-trigger:active {
+  transform: scale(0.95);
+}
+
+.qt-caption-overlay {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 22px 10px 9px;
+  background: linear-gradient(to top, rgba(10, 10, 12, 0.84), rgba(10, 10, 12, 0));
+  color: #ffffff;
+  font-size: 12.5px;
+  line-height: 1.4;
+  text-align: center;
+  pointer-events: none;
+}
+
+.qt-caption-overlay span {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.65);
+}
+
+.qt-parent-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 0 2px;
+}
+
+.qt-parent-title {
+  font-size: 14px;
+  font-weight: 620;
+  color: var(--ink);
+  line-height: 1.35;
+}
+
+.qt-parent-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.qt-parent-src {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qt-parent-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+/* ---------------- 人性化微调裁切尺 ---------------- */
+.qt-trim-box {
+  background: var(--well);
+  border-radius: 12px;
+  padding: 11px 11px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.qt-trim-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.qt-trim-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.qt-trim-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: var(--card);
+  box-shadow: 0 0 0 0.5px var(--line);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.qt-trim-endpoint {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  font-weight: 560;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.qt-trim-line {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  color: var(--accent-ink);
+  font-weight: 600;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.qt-trim-line::before,
+.qt-trim-line::after {
+  content: "";
+  height: 1px;
+  flex: 1;
+  max-width: 18px;
+  background: var(--line-2);
+}
+
+.qt-trim-rail {
+  height: 5px;
+  border-radius: 99px;
+  background: var(--line-2);
+  position: relative;
+  overflow: hidden;
+}
+
+.qt-trim-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 99px;
+  background: var(--accent);
+}
+
+.qt-nudge-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.qt-nudge-tag {
+  font-size: 12px;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+  min-width: 78px;
+}
+
+.qt-nudge-tag b {
+  font-family: var(--mono);
+  font-weight: 560;
+  color: var(--ink);
+  margin-left: 4px;
+}
+
+.qt-nudge-btns {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.qt-nudge-btn {
+  height: 24px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--card);
+  box-shadow: 0 0 0 0.5px var(--line-2);
+  color: var(--ink-2);
+  font: 500 11.5px/1 var(--mono);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition:
+    background-color var(--t-hover) ease,
+    color var(--t-hover) ease,
+    transform var(--t-press) var(--ease-out-quad);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .qt-nudge-btn:hover:not(:disabled) {
+    background: var(--hover);
+    color: var(--ink);
+  }
+}
+
+.qt-nudge-btn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.qt-nudge-btn:disabled {
+  opacity: 0.38;
+  pointer-events: none;
+}
+
+.qt-cut-cta-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.qt-cut-primary {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.qt-poster-cta {
+  flex-shrink: 0;
+}
+
+.qt-just-cut-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: var(--card);
+  box-shadow: 0 0 0 0.5px var(--line);
+  font-size: 11.5px;
+  color: var(--ink-2);
+}
+
+.qt-copy-file-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 23px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 99px;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-size: 11.5px;
+  font-weight: 560;
+  cursor: pointer;
+  transition:
+    background-color var(--t-hover) ease,
+    transform var(--t-press) var(--ease-out-quad);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .qt-copy-file-pill:hover {
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+  }
+}
+
+.qt-copy-file-pill:active {
+  transform: scale(0.96);
+}
+
+.qt-copy-link {
+  font-weight: 580;
+}
+
+/* ---------------- 电影台词海报卡预览弹窗 ---------------- */
+.qt-poster-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.qt-poster-preview {
+  border-radius: 12px;
+  padding: 14px;
+  background: var(--well);
+  min-height: 280px;
+  max-height: 62vh;
+  overflow: auto;
+  display: grid;
+  place-items: center;
+}
+
+.qt-poster-preview[data-theme="cinema"] {
+  background: #18191e;
+}
+
+.qt-poster-preview img {
+  width: 100%;
+  max-width: 480px;
+  height: auto;
+  display: block;
+  border-radius: 8px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.16);
+}
+
+/* ---------------- 前后文语境对照 ---------------- */
+.qt-context {
+  border-top: 0.5px solid var(--line-2);
+  padding-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.qt-context-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 2px;
+}
+
+.qt-context-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.qt-context-sub {
+  font-size: 11.5px;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.qt-context-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.qt-ctx-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  color: var(--ink-2);
+  transition: background-color var(--t-hover) ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .qt-ctx-line:hover {
+    background: var(--hover);
+    color: var(--ink);
+  }
+}
+
+.qt-ctx-line[data-selected="true"] {
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+
+.qt-ctx-line[data-anchor="true"] {
+  font-weight: 560;
+}
+
+.qt-ctx-tc {
+  flex-shrink: 0;
+  font: 500 11px/1.55 var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-3);
+}
+
+.qt-ctx-line[data-selected="true"] .qt-ctx-tc {
+  color: var(--accent-ink);
+}
+
+.qt-ctx-txt {
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+/* ---------------- 本次快切记录 ---------------- */
+.qt-history {
+  border-top: 0.5px solid var(--line-2);
+  padding-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.qt-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.qt-hist-item {
+  padding: 8px 9px;
+  border-radius: 9px;
+  background: var(--well);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.qt-hist-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.qt-hist-quote {
+  font-size: 12.5px;
+  font-weight: 560;
+  color: var(--ink);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qt-hist-dur {
+  flex-shrink: 0;
+  font: 500 11px/1 var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-3);
+}
+
+.qt-hist-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+
+.qt-hist-src {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qt-hist-links {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+/* ---------------- 减少动态效果 ---------------- */
+@media (prefers-reduced-motion: reduce) {
+  .qt-try-chip:active,
+  .qt-jump-pill:active,
+  .qt-tc:active,
+  .qt-play-trigger:active,
+  .qt-nudge-btn:active:not(:disabled) {
+    transform: none;
+  }
+}

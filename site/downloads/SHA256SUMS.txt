@@ -1,0 +1,1 @@
+664bc96aa2ed5ff668f9468d687cdc89055af120ba29adb8577d4d86a946b4ab  sdown-0.3.0-arm64.dmg

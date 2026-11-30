@@ -1,0 +1,25 @@
+{
+  "name": "sdown",
+  "version": "0.3.0",
+  "channel": "stable",
+  "platform": "macOS 13.0+ (Apple Silicon)",
+  "arch": "arm64",
+  "license": "AGPL-3.0-or-later",
+  "publisher": "Sky · SOPC",
+  "domain": "sdown.sopc.club",
+  "repoUrl": "https://github.com/kieranpatel191/sdown",
+  "fileName": "sdown-0.3.0-arm64.dmg",
+  "downloadUrl": "/downloads/sdown-0.3.0-arm64.dmg",
+  "checksumsUrl": "/downloads/SHA256SUMS.txt",
+  "deckUrl": "/deck.html",
+  "sizeBytes": 173013274,
+  "sizeHuman": "165.0 MB",
+  "sha256": "664bc96aa2ed5ff668f9468d687cdc89055af120ba29adb8577d4d86a946b4ab",
+  "publishedAt": "2026-11-30T09:36:44Z",
+  "highlights": [
+    "全平台无水印获取：小红书视频/图集/实况双路径解流、微信视频号纯 Rust ISAAC-64 解密与选择性 HTTPS 捕获代理",
+    "台词快切工作台：后台无感 Apple Metal Whisper 静默建库、SQLite FTS5 秒搜台词、±3s 快切与 FCPXML v1.9 / 金句卡导出",
+    "双语字幕与硬压：450ms 自动回写 SQLite、16:9 监视器直拖字幕高度、4 套电影 ASS 预设与 Apple VideoToolbox 硬件直压",
+    "多角色 AI 拉片与本机 ACP：三模态独立路由（文本/视觉/生图）、7 大大师拉片角色 Skill 与 18 CLI + 19 MCP 统一接口"
+  ]
+}
