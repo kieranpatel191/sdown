@@ -2,7 +2,9 @@
 
 简体中文 | [English](README.en.md)
 
-**面向创作者与视频研究者的本地优先 macOS（Apple Silicon）媒体获取、静默台词索引、台词快切、双语字幕与多角色 AI 拉片工作台。**
+**把全世界都下载下来 — 最易用的视频下载工具。**
+
+面向创作者与视频研究者的本地优先 macOS（Apple Silicon）媒体获取、静默台词索引、台词快切、双语字幕与多角色 AI 拉片工作台。
 
 官网下载：[sdown.sopc.club](https://sdown.sopc.club) · 开源仓库：[github.com/kieranpatel191/sdown](https://github.com/kieranpatel191/sdown) · 当前版本：`v0.3.0-phase1`
 
