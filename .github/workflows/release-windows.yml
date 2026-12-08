@@ -35,18 +35,18 @@ jobs:
         with:
           node-version: 22
 
-      - name: Windows 全量单元测试（Rust workspace，含 __ctrl-c 实测）
-        shell: pwsh
-        run: |
-          cargo build -p captae-cli
-          cargo test --workspace -- --test-threads=4
-
       - name: 前端类型检查与生产构建
         shell: pwsh
         working-directory: apps/desktop
         run: |
           npm ci --no-audit --no-fund
           npm run build
+
+      - name: Windows 全量单元测试（Rust workspace，含 __ctrl-c 实测）
+        shell: pwsh
+        run: |
+          cargo build -p captae-cli
+          cargo test --workspace -- --test-threads=4
 
       - name: 拉取 11 大引擎、编译打包 NSIS 安装程序并执行整包体检
         shell: pwsh
