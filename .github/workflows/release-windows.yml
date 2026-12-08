@@ -141,21 +141,17 @@ jobs:
           Write-Host "burn: $burnRaw"
 
           if ($env:SDOWN_LIVE_REG -ne 'false') {
-            Write-Host '=== 真实 YouTube --section 0:03-0:13 区间直下回归 ==='
-            $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-            $raw = & $sdown.FullName download 'https://www.youtube.com/watch?v=jNQXAC9IVRw' --section 0:03-0:13 --out $outDir --force --json
-            $rc = $LASTEXITCODE
-            $ErrorActionPreference = $old
-            $raw | Out-Host
-            if ($rc -eq 0) {
-              $res = ($raw -join "`n") | ConvertFrom-Json
-              if (-not $res.ok -or -not (Test-Path -LiteralPath $res.path)) { throw '区间直下未产出有效视频文件' }
-              if ($res.duration -lt 7 -or $res.duration -gt 14) { throw "区间时长异常：$($res.duration)s" }
-              Write-Host "Windows --section 回归通过：$($res.path) ($($res.duration)s)"
-            } else {
-              Write-Host "::warning::GitHub Runner 访问 YouTube 受限（退出码 $rc），以上已完成本地合成视频导入/字幕烧录全链路验证"
-            }
+            Write-Host '=== 真实公网 HTTPS --section 0:02-0:08 区间直下回归（sdown.sopc.club/assets/sdown-promo-30s.mp4）==='
+            $secRaw = (& $sdown.FullName download 'https://sdown.sopc.club/assets/sdown-promo-30s.mp4' --section 0:02-0:08 --out $outDir --force --json) -join "`n"
+            $secRc = $LASTEXITCODE
+            Write-Host $secRaw
+            if ($secRc -ne 0) { throw "公网 HTTPS --section 区间直下失败（退出码 $secRc）" }
+            $secObj = $secRaw | ConvertFrom-Json
+            if (-not $secObj.ok -or -not (Test-Path -LiteralPath $secObj.path)) { throw '公网 --section 未产出有效视频文件' }
+            if ($secObj.duration -lt 4 -or $secObj.duration -gt 10) { throw "公网 --section 时长异常：$($secObj.duration)s" }
+            Write-Host "Windows 公网 --section 区间直下回归通过：$($secObj.path) ($($secObj.duration)s)"
           }
+          exit 0
 
       - name: 输出安装包 SHA256
         shell: bash
