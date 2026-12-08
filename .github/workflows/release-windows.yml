@@ -31,6 +31,8 @@ jobs:
         with:
           targets: x86_64-pc-windows-msvc
       - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -89,24 +91,53 @@ jobs:
           $acpJson = (& $sdown.FullName acp --json) -join "`n"
           if ($LASTEXITCODE -ne 0 -or -not ($acpJson | ConvertFrom-Json)) { throw 'sdown acp --json 失败' }
 
-          Write-Host '=== 真实 Windows 素材导入 + 台词写回 + FFmpeg(libass/Microsoft YaHei) 烧录端到端回归 ==='
+          Write-Host '=== 真实 Windows 素材导入 + 台词写回 + 搜台词快切 + 无损封装 + ASS(libass/Microsoft YaHei) 烧录全链路回归 ==='
           $sampleMp4 = Join-Path $outDir 'win_e2e_sample.mp4'
           $sampleSrt = Join-Path $outDir 'win_e2e_sample.srt'
+          $sampleAss = Join-Path $outDir 'win_e2e_sample.ass'
           & $ffmpeg -y -f lavfi -i testsrc=duration=4:size=640x360:rate=24 -f lavfi -i sine=frequency=440:duration=4 -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest $sampleMp4 2>&1 | Out-Null
           if ($LASTEXITCODE -ne 0 -or -not (Test-Path $sampleMp4)) { throw '生成合成测试视频失败' }
           [IO.File]::WriteAllText($sampleSrt, "1`r`n00:00:00,200 --> 00:00:03,500`r`nsdown Windows x64 端到端字幕烧录验证`r`n", (New-Object Text.UTF8Encoding($false)))
+          $assBody = @(
+            '[Script Info]',
+            'ScriptType: v4.00+',
+            'PlayResX: 640',
+            'PlayResY: 360',
+            '',
+            '[V4+ Styles]',
+            'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
+            'Style: Default,Microsoft YaHei,22,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,0,0,0,0,100,100,0,0,1,1.5,0,2,16,16,20,1',
+            '',
+            '[Events]',
+            'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
+            'Dialogue: 0,0:00:00.20,0:00:03.50,Default,,0,0,0,,sdown Windows x64 端到端字幕烧录验证'
+          ) -join "`r`n"
+          [IO.File]::WriteAllText($sampleAss, $assBody + "`r`n", (New-Object Text.UTF8Encoding($false)))
+
           $impRaw = (& $sdown.FullName import $sampleMp4 --json) -join "`n"
           if ($LASTEXITCODE -ne 0) { throw "sdown import 失败: $impRaw" }
           Write-Host "import: $impRaw"
+
           $qRaw = (& $sdown.FullName query 'win_e2e_sample' --json) -join "`n"
           if ($LASTEXITCODE -ne 0) { throw "sdown query 失败: $qRaw" }
           $qObj = $qRaw | ConvertFrom-Json
-          $assetId = $qObj[0].id
+          $assetId = $qObj.items[0].asset_id
           if (-not $assetId) { throw "未在素材库找到导入的样本: $qRaw" }
+
           $cuesRaw = (& $sdown.FullName cues $assetId --save $sampleSrt --json) -join "`n"
           if ($LASTEXITCODE -ne 0) { throw "sdown cues --save 失败: $cuesRaw" }
-          $burnRaw = (& $sdown.FullName subtitle $assetId --burn --json) -join "`n"
-          if ($LASTEXITCODE -ne 0) { throw "sdown subtitle --burn 失败: $burnRaw" }
+          Write-Host "cues: $cuesRaw"
+
+          $quotesRaw = (& $sdown.FullName quotes '字幕烧录' --asset $assetId --cut --pad 1 --json) -join "`n"
+          if ($LASTEXITCODE -ne 0) { throw "sdown quotes --cut 失败: $quotesRaw" }
+          Write-Host "quotes+cut: $quotesRaw"
+
+          $embedRaw = (& $sdown.FullName subtitle $assetId --embed --json) -join "`n"
+          if ($LASTEXITCODE -ne 0) { throw "sdown subtitle --embed 失败: $embedRaw" }
+          Write-Host "embed: $embedRaw"
+
+          $burnRaw = (& $sdown.FullName subtitle $assetId --ass $sampleAss --json) -join "`n"
+          if ($LASTEXITCODE -ne 0) { throw "sdown subtitle --ass 失败: $burnRaw" }
           Write-Host "burn: $burnRaw"
 
           if ($env:SDOWN_LIVE_REG -ne 'false') {
