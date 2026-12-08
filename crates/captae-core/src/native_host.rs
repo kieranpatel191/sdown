@@ -1208,16 +1208,25 @@ mod tests {
         }
         // 已经注册好就不再写
         assert!(!ensure(&o).unwrap());
-        // 别的软件替没装的浏览器建了目录：不算装了
-        let edge = browsers(&o.home).into_iter().find(|b| b.id == "edge").unwrap();
-        std::fs::create_dir_all(edge.root.join("NativeMessagingHosts")).unwrap();
-        assert!(!edge.installed(&o.app_dirs));
+        // 别的软件替没装的浏览器建了目录：不算装了（优先测 edge；若宿主机已预装 Edge 如 Windows CI，则选未安装的 Chromium 浏览器）
+        let probe = browsers(&o.home)
+            .into_iter()
+            .find(|b| b.id == "edge" && !b.installed(&o.app_dirs))
+            .or_else(|| browsers(&o.home).into_iter().find(|b| b.id != "chrome" && !b.installed(&o.app_dirs)))
+            .expect("至少应有一个未预装的浏览器用于测试");
+        let probe_id = probe.id;
+        let already_registered = status(&o).browsers.iter().find(|b| b.id == probe_id).unwrap().registered;
+        std::fs::create_dir_all(probe.root.join("NativeMessagingHosts")).unwrap();
+        assert!(!probe.installed(&o.app_dirs));
         assert!(status(&o).ok);
-        // 装了 Edge（运行过，有 Local State）：Edge 也要注册（Chrome 这时没装，就不再要求）
-        std::fs::write(edge.root.join("Local State"), b"{}").unwrap();
-        assert!(!status(&o).ok);
-        assert!(ensure(&o).unwrap());
-        assert!(status(&o).browsers.iter().find(|b| b.id == "edge").unwrap().registered);
+        // 装了该浏览器（运行过，有 Local State）：需要被识别并完成注册
+        std::fs::write(probe.root.join("Local State"), b"{}").unwrap();
+        assert!(probe.installed(&o.app_dirs));
+        if !already_registered {
+            assert!(!status(&o).ok);
+            assert!(ensure(&o).unwrap());
+        }
+        assert!(status(&o).browsers.iter().find(|b| b.id == probe_id).unwrap().registered);
         // captae 换了位置（比如 App 挪了地方）：包装脚本（Windows：清单）要重写
         let moved_exe = dir.path().join(if cfg!(windows) { "elsewhere/captae.exe" } else { "elsewhere/captae" });
         std::fs::create_dir_all(moved_exe.parent().unwrap()).unwrap();

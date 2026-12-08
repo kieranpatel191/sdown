@@ -1853,7 +1853,11 @@ mod tests {
 
         let demo_file = dir.path().join("my video's clip.mp4");
         let (code, out) = run_post_hook(
-            if cfg!(windows) { "echo %SDOWN_TITLE% {file}" } else { "printf '%s|%s|%s' {title} \"$SDOWN_ASSET_ID\" {file}" },
+            if cfg!(windows) {
+                "powershell -NoProfile -NonInteractive -Command \"[Console]::OutputEncoding=[Text.Encoding]::UTF8; Write-Output ($env:SDOWN_TITLE + '|' + $env:SDOWN_ASSET_ID + '|' + $env:SDOWN_FILE)\" && echo {file}"
+            } else {
+                "printf '%s|%s|%s' {title} \"$SDOWN_ASSET_ID\" {file}"
+            },
             &demo_file,
             "测试$标题",
             "https://example.com/v/1",
@@ -1863,6 +1867,6 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(code, 0);
-        assert!(out.contains("测试$标题") && out.contains("my video's clip.mp4"), "out={out}");
+        assert!(out.contains("测试$标题") && out.contains("42") && out.contains("my video's clip.mp4"), "out={out}");
     }
 }

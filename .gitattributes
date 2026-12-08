@@ -1,0 +1,6 @@
+# Keep signed test fixtures and binary assets untouched by Windows core.autocrlf
+crates/captae-core/testdata/** -text
+crates/captae-core/assets/** -text
+*.sh text eol=lf
+*.ps1 text eol=crlf
+*.nsh text eol=crlf

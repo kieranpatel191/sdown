@@ -2655,7 +2655,9 @@ mod tests {
         core.login_mark("bilibili", login::How::Login, Some(1));
         let a = core.auth_for(&bili, false).await;
         assert_eq!(a.cookies.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), vec!["SESSDATA"]);
-        assert!(a.user_agent.as_deref().is_some_and(|u| u.contains("Safari/605.1.15")));
+        assert!(a.user_agent.as_deref().is_some_and(|u| {
+            if cfg!(windows) { u.contains("Edg/") } else { u.contains("Safari/605.1.15") }
+        }), "unexpected UA: {:?}", a.user_agent);
         // YouTube 登录过也不带，报过要登录 / 要验证以后才带；Google 账号本身的 cookie 不带
         let yt = add("https://www.youtube.com/watch?v=mC73amqYFpQ");
         core.login_mark("youtube", login::How::Login, Some(1));

@@ -640,6 +640,8 @@ impl Toolbox {
         let mut candidates = Vec::new();
         if let Some(dir) = &self.sidecar_dir {
             candidates.push(dir.join(exe_name("whisper-cli")));
+            #[cfg(all(test, windows))]
+            candidates.push(dir.join("whisper-cli.cmd"));
             candidates.push(dir.join("whisper-cli").join(exe_name("whisper-cli")));
             for tri in &triples {
                 candidates.push(dir.join(tri));

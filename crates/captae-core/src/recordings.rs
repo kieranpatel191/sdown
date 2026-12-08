@@ -162,7 +162,20 @@ mod tests {
                 age(&e.path(), ago);
             }
         }
-        std::fs::File::open(p).unwrap().set_modified(t).unwrap();
+        #[cfg(windows)]
+        let f = {
+            use std::os::windows::fs::OpenOptionsExt;
+            const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+            const FILE_WRITE_ATTRIBUTES: u32 = 0x0100;
+            std::fs::OpenOptions::new()
+                .access_mode(FILE_WRITE_ATTRIBUTES)
+                .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+                .open(p)
+                .unwrap()
+        };
+        #[cfg(not(windows))]
+        let f = std::fs::File::open(p).unwrap();
+        f.set_modified(t).unwrap();
     }
 
     fn raw_dir(p: &Path) -> PathBuf {

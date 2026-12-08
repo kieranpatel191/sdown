@@ -492,7 +492,22 @@ mod scratch_tests {
         let dir = tempfile::tempdir().unwrap();
         let w = dir.path();
         let old = std::time::SystemTime::now() - std::time::Duration::from_secs(2 * 24 * 3600);
-        let age = |p: &std::path::Path| std::fs::File::open(p).unwrap().set_modified(old).unwrap();
+        let age = |p: &std::path::Path| {
+            #[cfg(windows)]
+            let f = {
+                use std::os::windows::fs::OpenOptionsExt;
+                const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+                const FILE_WRITE_ATTRIBUTES: u32 = 0x0100;
+                std::fs::OpenOptions::new()
+                    .access_mode(FILE_WRITE_ATTRIBUTES)
+                    .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+                    .open(p)
+                    .unwrap()
+            };
+            #[cfg(not(windows))]
+            let f = std::fs::File::open(p).unwrap();
+            f.set_modified(old).unwrap();
+        };
         std::fs::create_dir_all(w.join("preset-1")).unwrap();
         age(&w.join("preset-1"));
         std::fs::write(w.join("burn-1.srt"), b"1").unwrap();
