@@ -468,6 +468,15 @@ details.tech-drawer[open] summary::after{content:"− 收起技术清单"}
 .dl-meta{display:flex;flex-wrap:wrap;gap:8px;font-family:var(--mono);font-size:11.5px;color:var(--text-secondary)}
 .dl-meta span{padding:4px 9px;background:var(--paper-2);border:1px solid var(--line)}
 .dl-sha{font-family:var(--mono);font-size:11.5px;color:var(--text-helper);word-break:break-all;border-top:1px solid var(--line);padding-top:14px}
+.os-tabs{display:inline-flex;border:1px solid var(--line);background:#f7f7f9;padding:3px;gap:4px;align-self:flex-start;flex-wrap:wrap}
+.os-tab{border:0;background:transparent;color:var(--text-secondary);font:600 12.5px var(--sans);padding:8px 14px;cursor:pointer;display:inline-flex;align-items:center;gap:7px;transition:background .18s,color .18s}
+.os-tab .os-ext{font-family:var(--mono);font-size:10.5px;opacity:.75}
+.os-tab.on{background:var(--accent);color:#fff}
+.os-tab.on .os-ext{opacity:.92}
+.os-tab:not(.on):hover{background:rgba(0,47,167,.07);color:var(--accent-ink)}
+.dl-note{font-size:12.5px;line-height:1.6;color:var(--text-secondary);background:#f6f7fb;border-left:2px solid var(--accent);padding:10px 12px}
+.dl-alt{font-size:12.5px;color:var(--text-secondary)}
+.dl-alt a{color:var(--accent-ink);text-decoration:underline;text-underline-offset:3px}
 .dl-whatsnew{margin-top:2px;padding-top:14px;border-top:1px solid var(--line);display:grid;gap:8px}
 .dl-whatsnew .wn-hd{font-family:var(--mono);font-size:11px;letter-spacing:.08em;color:var(--accent-ink);font-weight:700}
 .dl-whatsnew ul{list-style:none;display:grid;gap:6px}
@@ -559,7 +568,7 @@ details.tech-drawer[open] summary::after{content:"− 收起技术清单"}
       <a href="#studio">AI 拉片</a>
       <a href="#updates">优化与资讯</a>
       <a href="deck.html">演示 Deck</a>
-      <a class="cta" href="#download">免费下载 Mac 版</a>
+      <a class="cta" href="#download">免费下载 Mac / Win</a>
     </nav>
   </div>
 </header>
@@ -613,9 +622,9 @@ details.tech-drawer[open] summary::after{content:"− 收起技术清单"}
     <div class="hero-dots" aria-hidden="true"></div>
     <div class="wrap hero-grid">
       <div class="hero-copy">
-        <span class="mono hero-kicker"><i></i>SDOWN FOR MAC · 本地免费开源</span>
+        <span class="mono hero-kicker"><i></i>SDOWN · MACOS &amp; WINDOWS 双端开源免费</span>
         <h1><span class="hero-main-line">把全世界都down下来</span><small class="hero-sub-slogan">最易用的视频下载工具。</small></h1>
-        <p class="hero-lead">从全网无水印收片到搜台词秒切、直拖压双语字幕、7 位 AI 角色逐帧拉片——把复杂留给底层引擎，把顺手留给你。全套运行在你的 Mac 本地，不上传云端。</p>
+        <p class="hero-lead">从全网无水印收片到搜台词秒切、直拖压双语字幕、7 位 AI 角色逐帧拉片——把复杂留给底层引擎，把顺手留给你。全套运行在你的 Mac / Windows 本地，不上传云端。</p>
         <div class="hero-stage" aria-live="polite">
           <span class="on">01 / 收原片 · 小红书图集实况、微信视频号、抖音、B 站、YouTube</span>
           <span>02 / 自动听懂 · 电脑闲着时用本机芯片悄悄建好台词索引</span>
@@ -626,11 +635,11 @@ details.tech-drawer[open] summary::after{content:"− 收起技术清单"}
         <div class="btns">
           <a class="btn white" href="#download">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 19h16"/></svg>
-            下载 Mac 版 (.dmg)
+            下载 Mac / Windows 版
           </a>
           <a class="btn ghost" href="deck.html">看 10 页发布会 Deck →</a>
         </div>
-        <p class="hero-meta tnum">v0.4.0 · Apple Silicon 原生 · Developer ID 已公证 · 0 环境配置开箱即用</p>
+        <p class="hero-meta tnum">v0.4.0 · macOS Apple Silicon (已公证) &amp; Windows 10/11 x64 · 11 引擎 0 配置开箱即用</p>
       </div>
       <div class="hero-art" aria-label="sdown 五层本地流水线 3D 架构图">
         <canvas id="pkg3d"></canvas>
@@ -639,7 +648,7 @@ details.tech-drawer[open] summary::after{content:"− 收起技术清单"}
         <div class="tag3d" id="t2">03 / 台词快切<em>搜一句话 · ±3 秒切好拖剪映</em></div>
         <div class="tag3d" id="t1">02 / 静默听写<em>闲时自动建库 · 存完就能搜</em></div>
         <div class="tag3d" id="t0">01 / 无水印收片<em>小红书 / 视频号 / 抖音 / 1500+ 站</em></div>
-        <div class="tag3d pkg" id="tp">sdown-0.4.0-arm64.dmg · 开箱即用</div>
+        <div class="tag3d pkg" id="tp">macOS .dmg · Windows .exe · 双端开箱即用</div>
       </div>
     </div>
     <div class="scroll-hint mono" aria-hidden="true"><span>SCROLL</span><b></b></div>
@@ -1084,17 +1093,18 @@ details.tech-drawer[open] summary::after{content:"− 收起技术清单"}
           <article class="news-row" data-group="v04">
             <div class="news-ver">
               <span class="vtag latest">v0.4.0 · LATEST</span>
-              <time class="tnum" id="v040-date">2026-12-02</time>
-              <span class="vkind">双公证正式版</span>
+              <time class="tnum" id="v040-date">2026-12-08</time>
+              <span class="vkind">macOS + Win 双端正式版</span>
             </div>
             <div class="news-body">
-              <h4>吸收上游核心演进 × 自研全链路升级：一键更新、区间直下、实况图与 AI 归类</h4>
-              <p>深度整合 8 项高价值能力并与 sdown 自研离线模型、ACP 网关与无损视频号代理彻底打通；经零包袱代码审查修复 16 项边界隐患，131 个内置 Mach-O 全部通过 Apple 双公证与 0 警告整包体检。</p>
+              <h4>macOS Apple Silicon × Windows 10/11 x64 双端齐平发布：一键更新、区间直下、实况图与 AI 归类</h4>
+              <p>完整打通 macOS 与 Windows 双端底层差异：双平台均全量内置 11 大官方校验引擎（零 Python / 零 Ollama），接入 <code>sdown.sopc.club</code> 多平台 <code>minisign</code> 签名自动更新，并经双端真机全量单测、静默安装卸载与端到端回归验证。</p>
               <ul class="news-pts">
-                <li><b>应用内一键更新推送</b>：托管于 <code>sdown.sopc.club/updater/latest.json</code>，<code>minisign</code> 公钥验签，更新前挂起任务与离线模型进程、重启无缝续传。</li>
+                <li><b>Windows 10/11 x64 完整齐平版</b>：内置 11 大原生引擎（含 <code>llama-server</code> Vulkan GPU + CPU 自动回退、独立 Win64 <code>gallery-dl</code>、<code>whisper-cli</code>），补齐 WebView2 浏览器 Cookie 回传、WinINet 视频号选择性代理（自动读写注册表与热刷新）、NVENC/AMF/QSV/libx264 硬压探针、系统托盘与 NSIS 被动静默更新。</li>
+                <li><b>应用内一键更新推送</b>：托管于 <code>sdown.sopc.club/updater/latest.json</code>（同时覆盖 <code>darwin-aarch64</code> 与 <code>windows-x86_64-nsis</code>），<code>minisign</code> 公钥验签，更新前挂起任务与离线模型进程、重启无缝续传。</li>
                 <li><b>「只下一段」区间直下 + B 站 567 彻底修复</b>：支持起止时间按需下载（快切 / 精确帧），SQLite 新增 <code>clip</code> 标记；B 站自动切换分块原生传输。</li>
-                <li><b>Apple Live Photos 实况照片 + 浏览器登录回传</b>：自动配对 <code>.jpg + .mov</code> 实况图；支持在 Chrome/Arc 完成通行密钥登录后由插件安全回传 Cookie。</li>
-                <li><b>素材库 AI 自动归类 + 浏览器插件 v0.4.0</b>：三层模型级联（ACP → API → 离线 Metal 小模型）一键归类；8 大视频站原生按钮、X 20 图卡片与长文转 Markdown。</li>
+                <li><b>Apple Live Photos 实况照片 + 浏览器登录回传</b>：自动配对 <code>.jpg + .mov</code> 实况图；支持在 Chrome/Edge/Arc 完成通行密钥登录后由插件安全回传 Cookie。</li>
+                <li><b>素材库 AI 自动归类 + 浏览器插件 v0.4.0</b>：三层模型级联（ACP → API → 离线本地小模型）一键归类；8 大视频站原生按钮、X 20 图卡片与长文转 Markdown。</li>
               </ul>
             </div>
           </article>
@@ -1420,13 +1430,17 @@ details.tech-drawer[open] summary::after{content:"− 收起技术清单"}
     </div>
     <div class="sec-body dl-grid reveal">
       <div class="dl-card">
-        <span class="mono" style="color:var(--accent-ink)">MACOS · APPLE SILICON (M1 / M2 / M3 / M4)</span>
+        <div class="os-tabs" id="os-tabs" role="tablist" aria-label="选择操作系统平台">
+          <button type="button" class="os-tab on" data-os="mac" role="tab" aria-selected="true">macOS Apple Silicon <span class="os-ext">.dmg</span></button>
+          <button type="button" class="os-tab" data-os="win" role="tab" aria-selected="false">Windows 10 / 11 x64 <span class="os-ext">.exe</span></button>
+        </div>
+        <span class="mono" id="dl-platform-tag" style="color:var(--accent-ink)">MACOS · APPLE SILICON (M1 / M2 / M3 / M4)</span>
         <h3>sdown 桌面端 <span class="tnum" id="dl-ver">v0.4.0</span></h3>
-        <p>已内置全套下载引擎、FFmpeg 转码、Apple 芯片语音听写、离线 Metal 翻译引擎与命令行工具。打开安装包拖进「应用程序」即可使用，不需要单独装 Python、Ollama 或 Homebrew。</p>
-        <div class="dl-meta tnum">
+        <p id="dl-desc">已内置全部 11 大下载、转码、语音听写、离线翻译引擎与命令行工具。打开安装包拖进「应用程序」即可使用，不需要单独装 Python、Ollama 或 Homebrew。</p>
+        <div class="dl-meta tnum" id="dl-meta">
           <span id="dl-size">183.8 MB</span>
-          <span>macOS 13.0+</span>
-          <span>Developer ID 已公证</span>
+          <span id="dl-sys">macOS 13.0+</span>
+          <span id="dl-trust">Developer ID 已公证</span>
           <span>AGPL-3.0 开源免费</span>
         </div>
         <div class="btns" style="margin-top:4px">
@@ -1436,14 +1450,20 @@ details.tech-drawer[open] summary::after{content:"− 收起技术清单"}
           </a>
           <a class="btn line" href="/downloads/SHA256SUMS.txt">校验值 SHA256</a>
         </div>
+        <div class="dl-note" id="dl-win-note" hidden>
+          <b>Windows 安装说明：</b>当前为当前用户免管理员 NSIS 安装包（内置全部 11 大引擎，无需安装 Python / Ollama）；因未购买商用 Authenticode 证书，首次打开若弹出 Windows Defender SmartScreen 提示，点「<b>更多信息 → 仍要运行</b>」即可；后续版本走应用内 <code>minisign</code> 加密验签一键静默升级。
+        </div>
+        <div class="dl-alt">
+          另一平台直达：<a href="/downloads/sdown-0.4.0-arm64.dmg" id="dl-alt-mac">macOS (.dmg)</a> · <a href="/downloads/sdown_0.4.0_x64-setup.exe" id="dl-alt-win">Windows x64 (.exe)</a>
+        </div>
         <div class="dl-whatsnew">
           <span class="wn-hd">WHAT'S NEW IN v0.4.0 · 本次重磅更新</span>
           <ul>
+            <li><b>macOS + Windows 10/11 x64 双端齐平</b>：11 大底层引擎全量内置，Windows 补齐 WebView2 浏览器登录回传、WinINet 视频号选择性代理、NVENC/AMF/QSV 硬压探针、Vulkan/CPU 本地模型自动回退与系统托盘。</li>
             <li><b>应用内一键更新推送（VPS 签名直连）</b>：自动检测 <code>sdown.sopc.club</code> 新版并完成 <code>minisign</code> 验签与后台下载，重启前自动挂起进行中任务、重启后无缝续传。</li>
-            <li><b>「只下一段」区间直下 &amp; B 站 567 修复</b>：长视频支持起止时间按需截取（快切 / 精确帧），不污染整片去重；B 站自动分块传输告别 567 报错，压制字幕自动匹配中文字体。</li>
-            <li><b>浏览器登录回传 &amp; Apple 实况照片配对</b>：支持在常用浏览器完成通行密钥 / 钥匙串登录并回传站点 Cookie；小红书 / 抖音实况图自动注入 Apple UUID 生成真 Live Photo（<code>.jpg + .mov</code>）。</li>
+            <li><b>「只下一段」区间直下 &amp; B 站 567 修复</b>：长视频支持起止时间按需截取（快切 / 精确帧），不污染整片去重；B 站自动分块传输告别 567 报错，压制字幕自动匹配系统中文字体。</li>
+            <li><b>浏览器登录回传 &amp; Apple 实况照片配对</b>：支持在常用浏览器完成通行密钥 / 密码管理器登录并回传站点 Cookie；小红书 / 抖音实况图自动注入 Apple UUID 生成真 Live Photo（<code>.jpg + .mov</code>）。</li>
             <li><b>素材库 AI 自动归类（本机 ACP / 离线小模型 / 云端 API）</b>：零付费 API 密钥即可预览并一键归类 ≤8 大主题分类，严格保护用户手动归类与自建分类。</li>
-            <li><b>浏览器插件全面升级</b>：8 大主流视频站点原生动作栏融入下载与直下字幕菜单，X 支持最多 20 图拼接卡片与长文一键转 Markdown（零 <code>debugger</code> 隐私入侵）。</li>
           </ul>
         </div>
         <div class="dl-sha tnum" id="dl-sha">SHA-256：a486f24450df842b360d0be4eca473ce2c0d32f1f633da1fd0b27eb56ef652bc</div>
@@ -1452,18 +1472,18 @@ details.tech-drawer[open] summary::after{content:"− 收起技术清单"}
       <div class="dl-card dark">
         <span class="mono" style="color:var(--accent-bright)">OPTIONAL · 1 行接入你的 AI 助手</span>
         <h3>装完桌面端，顺手连上 MCP</h3>
-        <p>把下面任意一行粘贴到终端，你的 AI 编程/对话助手就立刻学会了下载、搜台词、切片段、压双语字幕和拉片。</p>
+        <p id="mcp-os-desc">把下面任意一行粘贴到终端，你的 AI 编程/对话助手就立刻学会了下载、搜台词、切片段、压双语字幕和拉片。</p>
         <div class="cmd-box">
-          <div class="lbl"><span>CLAUDE CODE</span><button class="copy-btn" data-copy="claude mcp add sdown -- /Applications/sdown.app/Contents/MacOS/sdown mcp --stdio">复制</button></div>
-          <code>claude mcp add sdown -- /Applications/sdown.app/Contents/MacOS/sdown mcp --stdio</code>
+          <div class="lbl"><span>CLAUDE CODE</span><button class="copy-btn" id="copy-claude" data-copy="claude mcp add sdown -- /Applications/sdown.app/Contents/MacOS/sdown mcp --stdio">复制</button></div>
+          <code id="code-claude">claude mcp add sdown -- /Applications/sdown.app/Contents/MacOS/sdown mcp --stdio</code>
         </div>
         <div class="cmd-box">
-          <div class="lbl"><span>CODEX CLI</span><button class="copy-btn" data-copy="codex mcp add sdown -- /Applications/sdown.app/Contents/MacOS/sdown mcp --stdio">复制</button></div>
-          <code>codex mcp add sdown -- /Applications/sdown.app/Contents/MacOS/sdown mcp --stdio</code>
+          <div class="lbl"><span>CODEX CLI</span><button class="copy-btn" id="copy-codex" data-copy="codex mcp add sdown -- /Applications/sdown.app/Contents/MacOS/sdown mcp --stdio">复制</button></div>
+          <code id="code-codex">codex mcp add sdown -- /Applications/sdown.app/Contents/MacOS/sdown mcp --stdio</code>
         </div>
         <div class="cmd-box">
-          <div class="lbl"><span>终端体检（查看引擎、索引与 AI 路由）</span><button class="copy-btn" data-copy="/Applications/sdown.app/Contents/MacOS/sdown status">/Applications/sdown.app/Contents/MacOS/sdown status → 复制</button></div>
-          <code>/Applications/sdown.app/Contents/MacOS/sdown status</code>
+          <div class="lbl"><span>终端体检（查看引擎、索引与 AI 路由）</span><button class="copy-btn" id="copy-status" data-copy="/Applications/sdown.app/Contents/MacOS/sdown status">复制</button></div>
+          <code id="code-status">/Applications/sdown.app/Contents/MacOS/sdown status</code>
         </div>
       </div>
     </div>
@@ -1483,8 +1503,8 @@ details.tech-drawer[open] summary::after{content:"− 收起技术清单"}
     <div class="sec-body reveal">
       <div class="faq-list">
         <details class="faq-item" open>
-          <summary>我不是程序员，装这个要配 Python、FFmpeg 或 Ollama 吗？</summary>
-          <p>完全不用。下载引擎、FFmpeg 转码、Apple 芯片本地语音引擎（Whisper Metal）与离线翻译引擎（llama-server Metal）都已经打进这一个安装包里，拖进「应用程序」双击就能用；需要离线语音或翻译模型时，在设置里点一下即可一键拉取。</p>
+          <summary>我不是程序员，装这个要配 Python、FFmpeg 或 Ollama 吗？支持 Windows 吗？</summary>
+          <p>完全不用，而且现已正式支持 <b>macOS（Apple Silicon M1–M4）与 Windows 10/11（64 位 x64）双平台</b>。11 大核心引擎（含下载、FFmpeg 9.0、Whisper 本地语音与 llama-server 离线翻译）全部内置进各自安装包，双击安装即可开箱使用；Windows 首次运行如遇 SmartScreen 提示，点「更多信息 → 仍要运行」即可，后续版本全部走应用内 <code>minisign</code> 验签静默升级。</p>
         </details>
         <details class="faq-item">
           <summary>16GB 内存的 M4 Mac mini 跑得动离线翻译小模型吗？会不会卡死？</summary>
@@ -2123,7 +2143,7 @@ details.tech-drawer[open] summary::after{content:"− 收起技术清单"}
   document.querySelectorAll('#cat-tabs .stab').forEach(b => b.addEventListener('click', () => renderCat(b.dataset.cat)));
   renderCat('mcp');
 
-  /* 8. 复制按钮 + 动态读取 /release.json */
+  /* 8. 复制按钮 + 双平台下载切换 + 动态读取 /release.json */
   document.querySelectorAll('.copy-btn').forEach(btn => btn.addEventListener('click', async () => {
     const txt = btn.dataset.copy;
     try { await navigator.clipboard.writeText(txt); } catch {}
@@ -2132,16 +2152,89 @@ details.tech-drawer[open] summary::after{content:"− 收起技术清单"}
     setTimeout(() => { btn.textContent = old; btn.classList.remove('ok'); }, 1800);
   }));
 
+  const state = {
+    os: /Windows/i.test(navigator.userAgent || '') ? 'win' : 'mac',
+    rel: {
+      version: '0.4.0',
+      fileName: 'sdown-0.4.0-arm64.dmg',
+      downloadUrl: '/downloads/sdown-0.4.0-arm64.dmg',
+      sizeHuman: '183.8 MB',
+      sha256: 'a486f24450df842b360d0be4eca473ce2c0d32f1f633da1fd0b27eb56ef652bc',
+      windows: {
+        fileName: 'sdown_0.4.0_x64-setup.exe',
+        downloadUrl: '/downloads/sdown_0.4.0_x64-setup.exe',
+        sizeHuman: '207.0 MB',
+        sha256: '383bbb5676c1a82eee109f1113b613f11ed12da8b0b844f73031fa35fe8332a4'
+      }
+    }
+  };
+
+  function renderDownloadPlatform() {
+    const isWin = state.os === 'win';
+    const rel = state.rel;
+    const win = rel.windows || {
+      fileName: `sdown_${rel.version || '0.4.0'}_x64-setup.exe`,
+      downloadUrl: `/downloads/sdown_${rel.version || '0.4.0'}_x64-setup.exe`,
+      sizeHuman: '207.0 MB',
+      sha256: ''
+    };
+    document.querySelectorAll('#os-tabs .os-tab').forEach(btn => {
+      const on = btn.dataset.os === state.os;
+      btn.classList.toggle('on', on);
+      btn.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    document.getElementById('dl-ver').textContent = 'v' + (rel.version || '0.4.0');
+    document.getElementById('dl-platform-tag').textContent = isWin
+      ? 'WINDOWS 10 / 11 · 64-BIT X64 (NSIS)'
+      : 'MACOS · APPLE SILICON (M1 / M2 / M3 / M4)';
+    document.getElementById('dl-desc').textContent = isWin
+      ? '已内置全部 11 大原生 Win64 引擎（含独立 gallery-dl、FFmpeg 9.0 硬压、whisper-cli 与 Vulkan/CPU 自适应 llama-server）。免管理员权限一键装入当前用户目录，零 Python / Ollama 依赖。'
+      : '已内置全部 11 大下载、转码、Apple 芯片语音听写、离线 Metal 翻译引擎与命令行工具。打开安装包拖进「应用程序」即可使用，不需要单独装 Python、Ollama 或 Homebrew。';
+    document.getElementById('dl-size').textContent = isWin ? (win.sizeHuman || '207.0 MB') : (rel.sizeHuman || '183.8 MB');
+    document.getElementById('dl-sys').textContent = isWin ? 'Windows 10 / 11 x64' : 'macOS 13.0+';
+    document.getElementById('dl-trust').textContent = isWin ? 'minisign 验签自动更新' : 'Developer ID 已公证';
+
+    const dlBtn = document.getElementById('dl-btn');
+    dlBtn.href = isWin ? win.downloadUrl : rel.downloadUrl;
+    dlBtn.lastChild.textContent = ' 下载 ' + (isWin ? win.fileName : rel.fileName);
+
+    const winNote = document.getElementById('dl-win-note');
+    if (winNote) winNote.hidden = !isWin;
+
+    const sha = isWin ? win.sha256 : rel.sha256;
+    document.getElementById('dl-sha').textContent = sha ? ('SHA-256：' + sha) : 'SHA-256：详见 SHA256SUMS.txt';
+
+    const altMac = document.getElementById('dl-alt-mac');
+    const altWin = document.getElementById('dl-alt-win');
+    if (altMac) altMac.href = rel.downloadUrl;
+    if (altWin) altWin.href = win.downloadUrl;
+
+    const binPath = isWin ? '%LOCALAPPDATA%\\sdown\\sdown.exe' : '/Applications/sdown.app/Contents/MacOS/sdown';
+    const cmds = [
+      ['copy-claude', 'code-claude', `claude mcp add sdown -- ${binPath} mcp --stdio`],
+      ['copy-codex', 'code-codex', `codex mcp add sdown -- ${binPath} mcp --stdio`],
+      ['copy-status', 'code-status', `${binPath} status`]
+    ];
+    cmds.forEach(([btnId, codeId, cmd]) => {
+      const b = document.getElementById(btnId);
+      const c = document.getElementById(codeId);
+      if (b) b.dataset.copy = cmd;
+      if (c) c.textContent = cmd;
+    });
+  }
+
+  document.querySelectorAll('#os-tabs .os-tab').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.os = btn.dataset.os;
+      renderDownloadPlatform();
+    });
+  });
+  renderDownloadPlatform();
+
   fetch('/release.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : null).then(rel => {
     if (!rel) return;
-    if (rel.version) document.getElementById('dl-ver').textContent = 'v' + rel.version;
-    if (rel.sizeHuman) document.getElementById('dl-size').textContent = rel.sizeHuman;
-    if (rel.downloadUrl) {
-      const a = document.getElementById('dl-btn');
-      a.href = rel.downloadUrl;
-      a.lastChild.textContent = ' 下载 ' + (rel.fileName || 'sdown.dmg');
-    }
-    if (rel.sha256) document.getElementById('dl-sha').textContent = 'SHA-256：' + rel.sha256;
+    state.rel = Object.assign({}, state.rel, rel);
+    renderDownloadPlatform();
     if (rel.publishedAt) {
       const d = String(rel.publishedAt).slice(0, 10);
       const el = document.getElementById('v040-date');

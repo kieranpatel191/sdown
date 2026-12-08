@@ -2,6 +2,7 @@
   "version": "0.4.0",
   "notes": {
     "zh-CN": [
+      "**macOS + Windows 10/11 x64 双端齐平**：Windows 版全量内置 11 大底层引擎（含 Vulkan/CPU 自适应离线翻译与独立 gallery-dl），补齐 WebView2 浏览器登录回传、WinINet 视频号代理、硬件压制探针与系统托盘。",
       "**应用内一键更新**：支持从 sdown.sopc.club 自动检测、签名校验并后台下载新版，重启即完成升级。",
       "**「只下一段」区间直下**：支持起止时间按需下载长视频片段，可选「快切 / 精确帧」，不再污染整条视频的去重记录。",
       "**B 站 HTTP 567 修复与下载健壮性**：自动切换分块传输避免 B 站 567 报错；压制字幕自动匹配系统中文字体；aria2 断点续传与磁盘真实大小校准更可靠。",
@@ -11,6 +12,7 @@
       "**浏览器插件全面升级**：8 大主流视频站点原生动作栏融入下载按钮；X 帖子支持最多 20 图拼接卡片、长文一键转 Markdown 并修复引用帖抓取。"
     ],
     "zh-TW": [
+      "**macOS + Windows 10/11 x64 雙端齊平**：Windows 版全量內建 11 大底層引擎（含 Vulkan/CPU 自適應離線翻譯與獨立 gallery-dl），補齊 WebView2 瀏覽器登入回傳、WinINet 視訊號代理、硬體壓制探針與系統匣。",
       "**應用程式內一鍵更新**：支援從 sdown.sopc.club 自動偵測、簽章校驗並背景下載新版，重新開啟即可完成升級。",
       "**「只下一段」區間直下**：支援起訖時間按需下載長影片片段，可選「快切 / 精確幀」，不再影響整支影片的去重紀錄。",
       "**B 站 HTTP 567 修復與下載穩健度**：自動切換分塊傳輸避免 B 站 567 錯誤；燒錄字幕自動套用系統中文字體；aria2 續傳與磁碟大小校準更可靠。",
@@ -20,6 +22,7 @@
       "**瀏覽器擴充功能全面升級**：8 大主流網站原生按鈕列融入下載入口；X 貼文支援最多 20 圖卡片與長文轉 Markdown。"
     ],
     "en": [
+      "**Full macOS + Windows 10/11 x64 parity**: Windows ships all 11 bundled engines (including Vulkan/CPU auto-fallback local LLM and standalone gallery-dl), WebView2 browser cookie relay, WinINet WeChat Channels proxy, NVENC/AMF/QSV burn probing, and system tray.",
       "**In-app one-click updates**: Check, verify minisign signatures, and download new releases directly from sdown.sopc.club.",
       "**Download a section**: Download any start–end clip from long videos with fast keyframe or frame-accurate cuts without polluting full-video deduplication.",
       "**Bilibili HTTP 567 fix & download reliability**: Automatic chunked native transport for Bilibili, auto CJK system font for burned subtitles, safer aria2 resume, and accurate disk-size tracking.",
