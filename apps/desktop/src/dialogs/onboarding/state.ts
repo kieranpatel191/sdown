@@ -5,7 +5,7 @@
 // 插件连上（extension_status().connected）、AI 助手连上过（mcp_status 里有 lastSeen）。
 import { useEffect, useSyncExternalStore } from "react";
 import { N_, t, type Key } from "@/i18n";
-import { errText, invoke } from "@/lib/bridge";
+import { copyText, errText, invoke } from "@/lib/bridge";
 import { notify } from "@/lib/notify";
 import { getPref, setPref } from "@/lib/prefs";
 import { onEvent, useApp } from "@/lib/store";
@@ -141,10 +141,14 @@ export function installExtension(browser: string) {
       } else if (Date.now() - waitStart > 10 * 60_000) stopWait();
     }, 2000);
   }
-  invoke("extension_install_help", { browser }).catch((e) => {
-    stopWait();
-    set({ extErr: errText(e) });
-  });
+  invoke<string>("extension_install_help", { browser })
+    .then((dir) => {
+      if (dir) copyText(dir).catch(() => undefined);
+    })
+    .catch((e) => {
+      stopWait();
+      set({ extErr: errText(e) });
+    });
 }
 
 /* ---------------- 自动打勾 ---------------- */

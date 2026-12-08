@@ -20,7 +20,7 @@ fn cli(data: &Path) -> Option<PathBuf> {
         }
     }
     let _ = data;
-    Some(exe)
+    Some(crate::clean_display_path(exe))
 }
 
 /// 内容不一样（AppImage 换了新版）才重拷：先写临时文件再改名，宿主正在跑时也不会读到半个文件
@@ -113,9 +113,22 @@ pub async fn extension_test(app: State<'_, App>) -> Result<Value, String> {
     Ok(v)
 }
 
+/// Windows 非便携模式下宿主清单直接指向 `sdown.exe`（不包 `.bat`）；
+/// 浏览器启动时会传 `chrome-extension://…/` 作为首个参数，桌面端「测试连接」主动拉起 `.exe` 时需显式传 `native-host`。
+fn native_host_test_arg(wrapper: &Path) -> Option<&'static str> {
+    wrapper
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("exe"))
+        .then_some("native-host")
+}
+
 async fn talk(wrapper: &Path) -> Result<Value, String> {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let mut c = tokio::process::Command::new(wrapper);
+    if let Some(arg) = native_host_test_arg(wrapper) {
+        c.arg(arg);
+    }
+    captae_core::tools::no_window(&mut c);
     c.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).kill_on_drop(true);
     let mut child = c.spawn().map_err(|e| tr!("宿主启动不了：{err}", err = e))?;
     let mut buf = vec![];
@@ -139,4 +152,18 @@ async fn talk(wrapper: &Path) -> Result<Value, String> {
         return Err(v["error"].as_str().map(str::to_string).unwrap_or_else(|| tr!("宿主回了错误")));
     }
     Ok(v["data"].clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::native_host_test_arg;
+    use std::path::Path;
+
+    #[test]
+    fn windows_exe_wrapper_receives_native_host_arg() {
+        assert_eq!(native_host_test_arg(Path::new(r"C:\Users\a\AppData\Local\sdown\sdown.exe")), Some("native-host"));
+        assert_eq!(native_host_test_arg(Path::new(r"C:\Users\a\AppData\Local\sdown\SDOWN.EXE")), Some("native-host"));
+        assert_eq!(native_host_test_arg(Path::new(r"C:\Users\a\data\captae-native-host.bat")), None);
+        assert_eq!(native_host_test_arg(Path::new("/Users/a/Library/Application Support/app.sdown.sdown/captae-native-host")), None);
+    }
 }

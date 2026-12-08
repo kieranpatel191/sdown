@@ -104,5 +104,10 @@
   "sdown 这边准备好了": "sdown est prêt",
   "装好插件、打开浏览器，一分钟内就会连上": "Installez l’extension et ouvrez le navigateur : la connexion se fait en moins d’une minute",
   "点「修复」登记一下，别的浏览器里的插件也能用": "Cliquez sur « Réparer » pour enregistrer les autres navigateurs et y utiliser aussi l’extension",
-  "看看上面哪一步没通过": "Voyez quelle étape ci-dessus a échoué"
+  "看看上面哪一步没通过": "Voyez quelle étape ci-dessus a échoué",
+  "复制到桌面文件夹（方便直接拖拽安装）": "Copier le dossier sur le Bureau (glisser-déposer)",
+  "请选中含 manifest.json 的 extension / sdown-extension 文件夹本身，不要选上一级目录": "Sélectionnez directement le dossier extension / sdown-extension contenant manifest.json, pas son dossier parent",
+  "已导出到桌面 sdown-extension": "Exporté vers Bureau/sdown-extension",
+  "已复制路径并打开桌面文件夹；在扩展程序页开启「开发者模式」后，直接把整个 sdown-extension 文件夹拖进去即可": "Chemin copié et dossier du Bureau ouvert. Activez le Mode développeur sur la page des extensions, puis faites glisser le dossier sdown-extension directement dessus",
+  "导出失败": "Échec de l’exportation"
 }

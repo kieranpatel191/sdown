@@ -139,7 +139,20 @@ async fn install_whisper(st: State<'_, App>, model: Option<String>) -> R<Value> 
     .map_err(e)
 }
 
-/// 插件文件夹：安装包里随附在 Resources/extension，开发时用仓库里的 extension/。
+/// 去掉 Windows `canonicalize()` 产生的 `\\?\` / `\\?\UNC\` 扩展路径前缀：
+/// Windows 文件选择框、浏览器「加载已解压的扩展程序」对话框与资源管理器均不识别 `\\?\` 前缀。
+pub(crate) fn clean_display_path(p: PathBuf) -> PathBuf {
+    let raw = p.to_string_lossy();
+    if let Some(unc) = raw.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{unc}"));
+    }
+    if let Some(rest) = raw.strip_prefix(r"\\?\") {
+        return PathBuf::from(rest);
+    }
+    p
+}
+
+/// 插件文件夹：安装包里随附在 Resources/extension（Windows 在安装目录\extension），开发时用仓库里的 extension/。
 /// 仓库的位置是编译时写进程序的绝对路径（里面有编译人的用户名），只在调试版里编译，正式版只认安装包里的（scripts/build-release.sh）
 fn extension_dir(app: &tauri::AppHandle) -> Option<PathBuf> {
     let bundled = app.path().resource_dir().ok().map(|d| d.join("extension"));
@@ -147,12 +160,67 @@ fn extension_dir(app: &tauri::AppHandle) -> Option<PathBuf> {
     let dev = Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../extension"));
     #[cfg(not(debug_assertions))]
     let dev: Option<PathBuf> = None;
-    [bundled, dev].into_iter().flatten().find(|p| p.join("manifest.json").exists()).map(|p| p.canonicalize().unwrap_or(p))
+    [bundled, dev]
+        .into_iter()
+        .flatten()
+        .find(|p| p.join("manifest.json").exists())
+        .map(|p| clean_display_path(p.canonicalize().unwrap_or(p)))
+}
+
+fn copy_dir_recursive(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dst)?;
+    for entry in std::fs::read_dir(src)? {
+        let entry = entry?;
+        let ty = entry.file_type()?;
+        let from = entry.path();
+        let to = dst.join(entry.file_name());
+        if ty.is_dir() {
+            copy_dir_recursive(&from, &to)?;
+        } else if ty.is_file() {
+            std::fs::copy(&from, &to)?;
+        }
+    }
+    Ok(())
 }
 
 #[tauri::command]
 fn extension_path(app: tauri::AppHandle) -> R<PathBuf> {
     extension_dir(&app).ok_or_else(|| tr!("没有找到插件文件夹"))
+}
+
+/// 一键把内置插件文件夹复制到用户桌面 `sdown-extension`，避开 Windows 隐藏的 AppData 目录，方便直接拖进浏览器扩展页。
+#[tauri::command]
+fn extension_export_desktop(app: tauri::AppHandle) -> R<PathBuf> {
+    let src = extension_dir(&app).ok_or_else(|| tr!("没有找到插件文件夹"))?;
+    let desktop = app
+        .path()
+        .desktop_dir()
+        .ok()
+        .filter(|d| d.is_dir())
+        .unwrap_or_else(|| captae_core::util::home_dir().join("Desktop"));
+    std::fs::create_dir_all(&desktop).map_err(e)?;
+    let dst = clean_display_path(desktop.join("sdown-extension"));
+    let tmp = desktop.join(".sdown-extension.tmp");
+    let _ = std::fs::remove_dir_all(&tmp);
+    copy_dir_recursive(&src, &tmp).map_err(|err| {
+        let _ = std::fs::remove_dir_all(&tmp);
+        e(err)
+    })?;
+    if !tmp.join("manifest.json").is_file() {
+        let _ = std::fs::remove_dir_all(&tmp);
+        return Err(tr!("导出插件不完整（缺少 manifest.json）"));
+    }
+    if dst.exists() {
+        let _ = std::fs::remove_dir_all(&dst);
+    }
+    if let Err(err) = std::fs::rename(&tmp, &dst) {
+        // 桌面已加载旧版扩展被浏览器短暂占用时，原地覆盖文件兜底
+        tracing::info!("直接替换桌面 sdown-extension 失败（{err}），改为逐文件覆盖");
+        copy_dir_recursive(&tmp, &dst).map_err(e)?;
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+    let _ = reveal_path(&dst);
+    Ok(dst)
 }
 
 /// 插件还没上架商店：在文件管理器（访达 / 文件资源管理器）里显示插件文件夹，并用对应浏览器打开扩展程序页面，用户照着「加载已解压的扩展程序」装。
@@ -247,15 +315,28 @@ fn reveal(path: Option<PathBuf>) -> R<()> {
 /// Linux 上 opener 走 D-Bus 的 org.freedesktop.FileManager1（Nautilus、Dolphin、Nemo 都有），没有的话走桌面门户打开文件夹；
 /// 两样都没有（精简的桌面、窗口管理器）时再退一步，用默认程序（xdg-open）打开所在的文件夹，不选中
 fn reveal_path(p: &std::path::Path) -> R<()> {
-    match tauri_plugin_opener::reveal_item_in_dir(p) {
+    let clean = clean_display_path(p.to_path_buf());
+    match tauri_plugin_opener::reveal_item_in_dir(&clean) {
         Ok(()) => Ok(()),
+        #[cfg(windows)]
+        Err(err) => {
+            tracing::info!("reveal_item_in_dir 失败（{err}），改用 explorer.exe 显示 {}", clean.display());
+            let mut cmd = std::process::Command::new("explorer.exe");
+            if clean.exists() {
+                cmd.arg(format!("/select,{}", clean.display()));
+            } else {
+                let dir = clean.parent().unwrap_or(&clean);
+                cmd.arg(dir);
+            }
+            cmd.spawn().map(|_| ()).map_err(e)
+        }
         #[cfg(all(unix, not(target_os = "macos")))]
         Err(err) => {
-            tracing::info!("没能在文件管理器里选中 {}（{err}），改成打开所在的文件夹", p.display());
-            let dir = if p.is_dir() { p } else { p.parent().unwrap_or(p) };
+            tracing::info!("没能在文件管理器里选中 {}（{err}），改成打开所在的文件夹", clean.display());
+            let dir = if clean.is_dir() { clean.as_path() } else { clean.parent().unwrap_or(&clean) };
             tauri_plugin_opener::open_path(dir, None::<&str>).map_err(e)
         }
-        #[cfg(not(all(unix, not(target_os = "macos"))))]
+        #[cfg(target_os = "macos")]
         Err(err) => Err(e(err)),
     }
 }
@@ -998,7 +1079,7 @@ fn invoke_handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'stat
             reveal, open_path, copy_text, read_clipboard, clip_ask::clip_check, media_server::media_src, choose_save_dir, save_dir_label, window_ctl, library_query, library_cues, library_tags,
             task_convert, task_subtitle, task_translate_cues, task_embed_subtitles, task_trim, js_log, deps_status, open_url, install_whisper,
             local_llm_status, local_llm_download, local_llm_delete, local_llm_unload,
-            extension_path, extension_install_help,
+            extension_path, extension_install_help, extension_export_desktop,
             library_cmds::library_get, library_cmds::library_remove, library_cmds::library_trash, library_cmds::library_share,
             library_cmds::library_frames, library_cmds::library_waveform, library_cmds::subtitle_tracks, library_cmds::pick_audio_file,
             library_cmds::task_concat,
@@ -1057,7 +1138,8 @@ fn invoke_handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'stat
 
 #[cfg(test)]
 mod tests {
-    use super::route_of;
+    use super::{clean_display_path, route_of};
+    use std::path::PathBuf;
 
     #[test]
     fn routes() {
@@ -1081,5 +1163,21 @@ mod tests {
         assert_eq!(route_of("app-agent.html"), "/agent");
         // 认不出的去下载页
         assert_eq!(route_of("nowhere.html"), "/downloads");
+    }
+
+    #[test]
+    fn clean_display_path_strips_windows_verbatim_prefix() {
+        assert_eq!(
+            clean_display_path(PathBuf::from(r"\\?\C:\Users\Alice\AppData\Local\sdown\extension")),
+            PathBuf::from(r"C:\Users\Alice\AppData\Local\sdown\extension")
+        );
+        assert_eq!(
+            clean_display_path(PathBuf::from(r"\\?\UNC\fileserver\share\sdown\extension")),
+            PathBuf::from(r"\\fileserver\share\sdown\extension")
+        );
+        assert_eq!(
+            clean_display_path(PathBuf::from("/Applications/sdown.app/Contents/Resources/extension")),
+            PathBuf::from("/Applications/sdown.app/Contents/Resources/extension")
+        );
     }
 }

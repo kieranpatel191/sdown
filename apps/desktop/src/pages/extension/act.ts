@@ -91,3 +91,22 @@ export function chooseBrowser(id: string) {
 export function revealPath(path: string) {
   reveal(path).catch((e) => notify(t("打不开"), errText(e)));
 }
+
+/** 一键把插件文件夹导出到桌面 sdown-extension，避开 Windows 隐藏的 AppData 目录，方便直接拖进浏览器 */
+export async function exportExtensionToDesktop(): Promise<string | null> {
+  try {
+    const dir = await invoke<string>("extension_export_desktop");
+    if (dir) {
+      await copyText(dir).catch(() => undefined);
+      notify(
+        t("已导出到桌面 sdown-extension"),
+        t("已复制路径并打开桌面文件夹；在扩展程序页开启「开发者模式」后，直接把整个 sdown-extension 文件夹拖进去即可"),
+      );
+      return dir;
+    }
+    return null;
+  } catch (e) {
+    notify(t("导出失败"), errText(e));
+    return null;
+  }
+}

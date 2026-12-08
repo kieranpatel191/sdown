@@ -1,0 +1,21 @@
+{
+  "version": "0.4.1",
+  "notes": {
+    "zh-CN": [
+      "**修复 Windows 浏览器插件安装路径 `\\\\?\\` 报错**：移除 Windows `canonicalize()` 产生的 `\\\\?\\` 扩展路径前缀，复制路径后直接粘贴进 Chrome/Edge「加载已解压的扩展程序」一次成功；同步补齐 Windows 资源管理器打开兜底。",
+      "**新增「一键复制到桌面文件夹」安装入口**：在「浏览器插件」页一键将内置扩展导出为桌面 `sdown-extension` 文件夹并自动打开与复制路径，避开 Windows 默认隐藏的 `AppData` 目录，开启开发者模式后可直接拖拽安装。",
+      "**修复 Windows「测试连接」宿主误报失败**：桌面端测试 Native Messaging 宿主连接时对 `.exe` 自动传入 `native-host` 参数并静默无黑框执行，完整通过 Windows 真机双向握手回归。",
+      "**双端同步升级（macOS Apple Silicon + Windows 10/11 x64）**：桌面端、浏览器插件同步升级至 `v0.4.1`，老版本用户可直接在应用内一键完成 `minisign` 签名升级。"
+    ],
+    "zh-TW": [
+      "**修復 Windows 瀏覽器擴充功能安裝路徑 `\\\\?\\` 錯誤**：移除 Windows 產生的 `\\\\?\\` 長路徑前綴，複製路徑貼上 Chrome/Edge「載入未封裝項目」一次成功。",
+      "**新增「一鍵複製到桌面資料夾」**：在「瀏覽器擴充功能」頁一鍵匯出至桌面 `sdown-extension` 並開啟資料夾，避開 Windows 隱藏的 `AppData` 目錄，開啟開發者模式即可拖曳安裝。",
+      "**修復 Windows「測試連線」誤報失敗**：測試 Native Messaging 宿主時對 `.exe` 自動傳入 `native-host` 並靜默執行，不閃黑框。"
+    ],
+    "en": [
+      "**Fix Windows browser extension path `\\\\?\\` prefix**: Strip Windows verbatim path prefixes so pasting the copied extension folder into Chrome/Edge 'Load unpacked' works on the first try, with clean Explorer reveal fallback.",
+      "**One-click 'Copy to Desktop folder'**: Export the bundled extension to `Desktop/sdown-extension` in one click so Windows users never have to hunt through hidden `AppData` folders.",
+      "**Fix Windows 'Test connection' false failure**: Pass `native-host` with `CREATE_NO_WINDOW` when testing direct `.exe` Native Messaging hosts on Windows."
+    ]
+  }
+}

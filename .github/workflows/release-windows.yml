@@ -91,6 +91,51 @@ jobs:
           $acpJson = (& $sdown.FullName acp --json) -join "`n"
           if ($LASTEXITCODE -ne 0 -or -not ($acpJson | ConvertFrom-Json)) { throw 'sdown acp --json 失败' }
 
+          Write-Host '=== 真实 Windows Native Messaging 双向协议握手回归（桌面测试 native-host + 浏览器直启 chrome-extension://）==='
+          foreach ($nmArg in @('native-host', 'chrome-extension://docjnhebpmdchlahmhkjladmehlcfkcp/')) {
+            $psi = New-Object Diagnostics.ProcessStartInfo
+            $psi.FileName = $sdown.FullName
+            $psi.Arguments = $nmArg
+            $psi.UseShellExecute = $false
+            $psi.RedirectStandardInput = $true
+            $psi.RedirectStandardOutput = $true
+            $psi.RedirectStandardError = $true
+            $psi.CreateNoWindow = $true
+            $psi.EnvironmentVariables['CAPTAE_HOME'] = $homeDir
+            $proc = [Diagnostics.Process]::Start($psi)
+            try {
+              $payload = [Text.Encoding]::UTF8.GetBytes('{"id":1,"type":"hello","test":true}')
+              $lenBytes = [BitConverter]::GetBytes([uint32]$payload.Length)
+              $proc.StandardInput.BaseStream.Write($lenBytes, 0, 4)
+              $proc.StandardInput.BaseStream.Write($payload, 0, $payload.Length)
+              $proc.StandardInput.BaseStream.Flush()
+              $hdr = New-Object byte[] 4
+              $gotHdr = 0
+              while ($gotHdr -lt 4) {
+                $r = $proc.StandardOutput.BaseStream.Read($hdr, $gotHdr, 4 - $gotHdr)
+                if ($r -le 0) { break }
+                $gotHdr += $r
+              }
+              if ($gotHdr -ne 4) { throw "Native Messaging ($nmArg) 未返回 4 字节帧头" }
+              $respLen = [BitConverter]::ToUInt32($hdr, 0)
+              if ($respLen -le 0 -or $respLen -gt 65536) { throw "Native Messaging ($nmArg) 返回异常长度 $respLen" }
+              $buf = New-Object byte[] $respLen
+              $got = 0
+              while ($got -lt $respLen) {
+                $r = $proc.StandardOutput.BaseStream.Read($buf, $got, $respLen - $got)
+                if ($r -le 0) { break }
+                $got += $r
+              }
+              $replyText = [Text.Encoding]::UTF8.GetString($buf, 0, $got)
+              Write-Host "Native Messaging ($nmArg) reply: $replyText"
+              $replyObj = $replyText | ConvertFrom-Json
+              if (-not $replyObj.ok -or -not $replyObj.data.version) { throw "Native Messaging ($nmArg) 握手返回失败: $replyText" }
+            } finally {
+              if (-not $proc.HasExited) { $proc.Kill() }
+              $proc.Dispose()
+            }
+          }
+
           Write-Host '=== 真实 Windows 素材导入 + 台词写回 + 搜台词快切 + 无损封装 + ASS(libass/Microsoft YaHei) 烧录全链路回归 ==='
           $sampleMp4 = Join-Path $outDir 'win_e2e_sample.mp4'
           $sampleSrt = Join-Path $outDir 'win_e2e_sample.srt'

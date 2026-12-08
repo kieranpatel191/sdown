@@ -10,7 +10,7 @@ import { useApp } from "@/lib/store";
 import { REVEAL } from "@/lib/os";
 import { Collapse, Icon, TipIcon } from "@/parts";
 import { copyWithToast } from "@/shell/actions";
-import { chooseBrowser, openExtPage, revealPath } from "./act";
+import { chooseBrowser, exportExtensionToDesktop, openExtPage, revealPath } from "./act";
 import { browserOf, browserOptions, type ExtStatus } from "./model";
 
 export function Install({ st, path }: { st: ExtStatus | null; path: string | null }) {
@@ -74,6 +74,12 @@ export function Install({ st, path }: { st: ExtStatus | null; path: string | nul
                   <TipIcon size="sm" icon={Copy01Icon} label={t("复制位置")} disabled={!path} onClick={() => path && copyWithToast(path, t("已复制"), t("在「加载已解压的扩展程序」里粘贴这个位置"))} />
                   <TipIcon size="sm" icon={Folder01Icon} label={t(REVEAL)} disabled={!path} onClick={() => path && revealPath(path)} />
                 </div>
+                <div className="acts">
+                  <Button size="sm" variant="secondary" className="cp-pill" icon={<Icon icon={Folder01Icon} size={14} />} disabled={!path} onClick={() => void exportExtensionToDesktop()}>
+                    {t("复制到桌面文件夹（方便直接拖拽安装）")}
+                  </Button>
+                </div>
+                <p>{t("请选中含 manifest.json 的 extension / sdown-extension 文件夹本身，不要选上一级目录")}</p>
               </div>
             </li>
             <li>
