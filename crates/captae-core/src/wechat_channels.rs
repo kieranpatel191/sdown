@@ -6,7 +6,7 @@
 
 use crate::engine::ytdlp::Probed;
 use crate::errors::{ErrorCode, Failure};
-use crate::login::Auth;
+use crate::login::{Auth, Cookie};
 use crate::tr;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -14,7 +14,7 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fs::OpenOptions;
 use std::io::{Read, Seek, SeekFrom, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// 微信视频号默认加密头部长度：131,072 字节（128 KB）
@@ -411,7 +411,66 @@ pub fn parse_feed_json(v: &Value, source: &str) -> Option<ChannelsFeed> {
         }
     }
 
-    // 2. 微信原生 API 结构：{ data: { object: { id, objectDesc: { description, media: [...] }, contact: { nickname } } } }
+    // 2. 官方 finder-preview/api/feed/get_feed_info 结构：
+    // { errCode: 0, data: { feedInfo: { description, videoUrl, coverUrl, duration, h264VideoInfo: { videoUrl }, h265VideoInfo: { videoUrl } }, authorInfo: { nickname } } }
+    if let Some(fi) = v.get("data").and_then(|d| d.get("feedInfo")).or_else(|| v.get("feedInfo")) {
+        let h264_url = jstr(fi, &["h264VideoInfo", "videoUrl"]);
+        let direct_url = jstr(fi, &["videoUrl"]);
+        let h265_url = jstr(fi, &["h265VideoInfo", "videoUrl"]);
+        let chosen_url = h264_url.or(direct_url).or(h265_url);
+        if let Some(url) = chosen_url.filter(|u| u.starts_with("http")) {
+            let id = jstr(fi, &["id"])
+                .or_else(|| jstr(fi, &["objectId"]))
+                .or_else(|| jstr(fi, &["exportId"]))
+                .or_else(|| jstr(v, &["data", "exportId"]))
+                .map(str::to_string)
+                .unwrap_or_else(|| format!("wx-{}", crate::util::now_ms()));
+            let raw_desc = jstr(fi, &["description"]).or_else(|| jstr(fi, &["title"])).unwrap_or("");
+            let title = clean_title(raw_desc, &id);
+            let author = jstr(v, &["data", "authorInfo", "nickname"])
+                .or_else(|| jstr(fi, &["authorInfo", "nickname"]))
+                .or_else(|| jstr(fi, &["nickname"]))
+                .unwrap_or("")
+                .to_string();
+            let cover = jstr(fi, &["coverUrl"])
+                .or_else(|| jstr(fi, &["thumbUrl"]))
+                .or_else(|| jstr(fi, &["h264VideoInfo", "coverUrl"]))
+                .map(str::to_string);
+            let duration_ms = ju64(fi, &["durationMs"])
+                .or_else(|| ju64(fi, &["videoPlayLenMs"]))
+                .or_else(|| ju64(fi, &["videoPlayLen"]).map(|s| s * 1000))
+                .or_else(|| {
+                    ju64(fi, &["duration"]).map(|d| if d > 0 && d < 3600 { d * 1000 } else { d })
+                })
+                .unwrap_or(0);
+            let size = ju64(fi, &["h264VideoInfo", "fileSize"])
+                .or_else(|| ju64(fi, &["fileSize"]))
+                .or_else(|| ju64(fi, &["size"]));
+            let decode_key = jstr(fi, &["decodeKey"])
+                .or_else(|| jstr(fi, &["decode_key"]))
+                .or_else(|| jstr(fi, &["h264VideoInfo", "decodeKey"]))
+                .map(str::to_string)
+                .or_else(|| ju64(fi, &["decodeKey"]).map(|k| k.to_string()))
+                .filter(|k| parse_decode_key(k).is_some());
+            return Some(ChannelsFeed {
+                id,
+                title,
+                author,
+                cover,
+                duration_ms,
+                size,
+                url: url.to_string(),
+                url_token: String::new(),
+                decode_key,
+                enc_len: DEFAULT_ENC_LEN,
+                specs: Vec::new(),
+                captured_at: crate::util::now_ms(),
+                source: source.to_string(),
+            });
+        }
+    }
+
+    // 3. 微信原生桌面 API 结构：{ data: { object: { id, objectDesc: { description, media: [...] }, contact: { nickname } } } }
     let obj = v
         .get("data")
         .and_then(|d| d.get("object").or_else(|| d.get("feed")).or(Some(d)))
@@ -501,6 +560,138 @@ fn clean_title(desc: &str, fallback_id: &str) -> String {
     }
 }
 
+// ------------------------------------------------------------------ 腾讯元宝 Cookie 规范化与本地兜底存储
+
+const YUANBAO_UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36";
+
+pub fn yuanbao_cookie_path(data_dir: &Path) -> PathBuf {
+    data_dir.join("yuanbao-cookie.txt")
+}
+
+/// 从 Cookie 请求头里提取某个字段的值（不打印日志）。
+pub fn extract_cookie_value(cookie: &str, name: &str) -> Option<String> {
+    for part in cookie.split(';') {
+        let trimmed = part.trim();
+        if let Some((k, v)) = trimmed.split_once('=') {
+            if k.trim().eq_ignore_ascii_case(name) {
+                let val = v.trim();
+                if !val.is_empty() {
+                    return Some(val.to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
+/// 规范化手动粘贴的腾讯元宝 Cookie（支持直接粘贴 DevTools 里的整段 Cookie / `Cookie: ...` 头）。
+/// 校验必须包含 `hy_user` 和 `hy_token`，若缺 `hy_source` 自动补 `web`。
+pub fn normalize_yuanbao_cookie(raw: &str) -> std::result::Result<String, String> {
+    let cleaned = raw.trim();
+    let cleaned = cleaned
+        .strip_prefix("Cookie:")
+        .or_else(|| cleaned.strip_prefix("cookie:"))
+        .unwrap_or(cleaned)
+        .trim()
+        .trim_matches('"')
+        .trim_matches('\'');
+    if cleaned.is_empty() {
+        return Err("请先粘贴腾讯元宝 Cookie".into());
+    }
+    let mut map: BTreeMap<String, String> = BTreeMap::new();
+    for seg in cleaned.split([';', '\n', '\r']) {
+        let s = seg.trim();
+        if let Some((k, v)) = s.split_once('=') {
+            let key = k.trim();
+            let val = v.trim();
+            if !key.is_empty() && !val.is_empty() {
+                map.insert(key.to_string(), val.to_string());
+            }
+        }
+    }
+    let hy_user = map.get("hy_user").cloned().unwrap_or_default();
+    let hy_token = map.get("hy_token").cloned().unwrap_or_default();
+    if hy_user.is_empty() || hy_token.is_empty() {
+        return Err("Cookie 缺少必需的 hy_user 或 hy_token，请在登录 yuanbao.tencent.com 后复制完整的 Cookie".into());
+    }
+    let hy_source = map.get("hy_source").cloned().unwrap_or_else(|| "web".to_string());
+    let mut out = vec![
+        format!("hy_source={hy_source}"),
+        format!("hy_user={hy_user}"),
+        format!("hy_token={hy_token}"),
+    ];
+    for (k, v) in map {
+        if !matches!(k.as_str(), "hy_source" | "hy_user" | "hy_token") {
+            out.push(format!("{k}={v}"));
+        }
+    }
+    Ok(out.join("; "))
+}
+
+/// 把 `k=v; k2=v2` 格式的元宝 Cookie 字符串转成 `login::Cookie` 列表供 `Auth` 使用。
+pub fn parse_yuanbao_cookies(cookie_str: &str) -> Vec<Cookie> {
+    let mut out = Vec::new();
+    for seg in cookie_str.split(';') {
+        if let Some((k, v)) = seg.trim().split_once('=') {
+            let name = k.trim();
+            let value = v.trim();
+            if !name.is_empty() && !value.is_empty() {
+                out.push(Cookie {
+                    name: name.to_string(),
+                    value: value.to_string(),
+                    domain: ".yuanbao.tencent.com".to_string(),
+                    path: "/".to_string(),
+                    secure: true,
+                    http_only: false,
+                    host_only: false,
+                    expires: None,
+                });
+            }
+        }
+    }
+    out
+}
+
+pub fn load_manual_yuanbao_cookie(data_dir: &Path) -> Option<String> {
+    let raw = std::fs::read_to_string(yuanbao_cookie_path(data_dir)).ok()?;
+    normalize_yuanbao_cookie(&raw).ok()
+}
+
+pub fn save_manual_yuanbao_cookie(data_dir: &Path, raw: &str) -> std::result::Result<String, String> {
+    let normalized = normalize_yuanbao_cookie(raw)?;
+    let path = yuanbao_cookie_path(data_dir);
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    #[cfg(unix)]
+    {
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(&path)
+            .map_err(|e| format!("保存元宝 Cookie 失败：{e}"))?;
+        f.write_all(normalized.as_bytes()).map_err(|e| format!("保存元宝 Cookie 失败：{e}"))?;
+    }
+    #[cfg(not(unix))]
+    std::fs::write(&path, &normalized).map_err(|e| format!("保存元宝 Cookie 失败：{e}"))?;
+    crate::probe::clear_cache();
+    Ok(normalized)
+}
+
+pub fn clear_manual_yuanbao_cookie(data_dir: &Path) -> bool {
+    crate::probe::clear_cache();
+    let path = yuanbao_cookie_path(data_dir);
+    if path.exists() {
+        std::fs::remove_file(path).is_ok()
+    } else {
+        false
+    }
+}
+
 // ------------------------------------------------------------------ 分享链接解析（元宝 + finder-preview）
 
 fn generate_rid() -> String {
@@ -510,8 +701,8 @@ fn generate_rid() -> String {
 }
 
 /// 解析微信视频号分享链接（`https://weixin.qq.com/sph/...`）：
-/// 1. 若在 sdown 内置登录窗口中已登录腾讯元宝（`yuanbao.tencent.com`），通过两步官方预览接口直接获取加密视频直链 + `decodeKey`
-/// 2. 否则返回清晰的指引错误（`reason = "wechat_channels"`），界面提供一键打开「视频号捕获代理」或「登录腾讯元宝」
+/// 1. 使用内置登录窗口或手动导入的腾讯元宝（`yuanbao.tencent.com`）登录态，两步请求官方预览接口获取无水印直链 MP4
+/// 2. 未登录或登录态过期时返回 `ErrorCode::NeedLogin`（`site = "腾讯元宝"`, `reason = "wechat_channels"`），界面提供一键微信扫码登录并自动重试
 pub async fn probe_share_url(
     http: &reqwest::Client,
     url: &str,
@@ -524,12 +715,13 @@ pub async fn probe_share_url(
 
     let Some(cookie) = yuanbao_cookie else {
         return Err(Failure::new(
-            ErrorCode::Unsupported,
-            tr!("微信视频号需要开启「视频号捕获」在微信中播放抓取，或先在设置里登录腾讯元宝以直接解析分享链接"),
-            format!("wechat channels share url requires local capture proxy or yuanbao login: {url}"),
+            ErrorCode::NeedLogin,
+            "下载微信视频号分享链接需要先扫码登录一次「腾讯元宝」".to_string(),
+            format!("wechat channels share url requires yuanbao login: {url}"),
         )
+        .with_site("腾讯元宝")
         .with_reason("wechat_channels")
-        .with_brief(tr!("请使用「视频号捕获」或登录腾讯元宝")));
+        .with_brief("请先登录腾讯元宝"));
     };
 
     note(tr!("正在通过已登录的腾讯元宝解析微信视频号分享链接…"));
@@ -538,27 +730,49 @@ pub async fn probe_share_url(
         "url": url,
         "scene": 1
     });
-    let resp = http
+    let mut req = http
         .post("https://yuanbao.tencent.com/api/weixin/get_parse_result")
         .timeout(Duration::from_secs(20))
         .header("Accept", "application/json, text/plain, */*")
         .header("Content-Type", "application/json")
         .header("Origin", "https://yuanbao.tencent.com")
         .header("Referer", "https://yuanbao.tencent.com/")
-        .header("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36")
-        .header("Cookie", cookie)
+        .header("User-Agent", YUANBAO_UA)
+        .header("x-source", "web")
+        .header("x-platform", "mac")
+        .header("x-language", "zh-CN")
+        .header("x-requested-with", "XMLHttpRequest")
+        .header("Cookie", &cookie);
+    if let Some(hy_user) = extract_cookie_value(&cookie, "hy_user") {
+        req = req.header("t-userid", &hy_user).header("x-id", &hy_user);
+    }
+
+    let resp = req
         .json(&parse_body)
         .send()
         .await
         .map_err(|e| crate::errors::from_reqwest(&e, url))?;
 
+    let status = resp.status();
     let text = resp.text().await.unwrap_or_default();
+    if status.as_u16() == 401 || status.as_u16() == 403 {
+        return Err(Failure::new(
+            ErrorCode::NeedLogin,
+            "腾讯元宝登录已过期，请重新扫码登录腾讯元宝".to_string(),
+            format!("yuanbao HTTP {}: {}", status.as_u16(), text.chars().take(240).collect::<String>()),
+        )
+        .with_site("腾讯元宝")
+        .with_reason("wechat_channels")
+        .with_brief("请重新登录腾讯元宝"));
+    }
+
     let parsed: Value = serde_json::from_str(&text).map_err(|e| {
         Failure::new(
-            ErrorCode::Unknown,
-            tr!("视频号分享链接解析返回格式异常，建议使用左侧「视频号捕获」在微信内播放抓取"),
+            ErrorCode::NeedLogin,
+            "腾讯元宝返回异常（登录态可能已失效），请重新扫码登录腾讯元宝".to_string(),
             format!("yuanbao parse JSON error: {e}: {}", text.chars().take(240).collect::<String>()),
         )
+        .with_site("腾讯元宝")
         .with_reason("wechat_channels")
     })?;
 
@@ -575,24 +789,31 @@ pub async fn probe_share_url(
         }
     }
 
-    if general_token.is_empty() || export_id.is_empty() {
+    let api_code = parsed.get("code").and_then(|v| v.as_i64()).unwrap_or(0);
+    if api_code != 0 || general_token.is_empty() || export_id.is_empty() {
         return Err(Failure::new(
             ErrorCode::NeedLogin,
             tr!("腾讯元宝未返回视频号预览令牌（登录态可能已过期），请重新登录腾讯元宝或使用「视频号捕获」代理"),
-            format!("yuanbao missing token/eid: {}", text.chars().take(240).collect::<String>()),
+            format!("yuanbao code={api_code} missing token/eid: {}", text.chars().take(240).collect::<String>()),
         )
-        .with_reason("wechat_channels"));
+        .with_site("腾讯元宝")
+        .with_reason("wechat_channels")
+        .with_brief("请重新登录腾讯元宝"));
     }
 
     let rid = generate_rid();
     let feed_api = format!(
         "https://channels.weixin.qq.com/finder-preview/api/feed/get_feed_info?_rid={rid}&_pageUrl=https%3A%2F%2Fchannels.weixin.qq.com%2Ffinder-preview%2Fpages%2Ffeed"
     );
-    let referer = format!(
-        "https://channels.weixin.qq.com/finder-preview/pages/feed?entry_card_type=48&comment_scene=39&appid=0&token={}&entry_scene=0&eid={}",
-        url::form_urlencoded::byte_serialize(general_token.as_bytes()).collect::<String>(),
-        url::form_urlencoded::byte_serialize(export_id.as_bytes()).collect::<String>(),
-    );
+    let referer = if playable.starts_with("http://") || playable.starts_with("https://") {
+        playable.to_string()
+    } else {
+        format!(
+            "https://channels.weixin.qq.com/finder-preview/pages/feed?entry_card_type=48&comment_scene=39&appid=0&token={}&entry_scene=0&eid={}",
+            url::form_urlencoded::byte_serialize(general_token.as_bytes()).collect::<String>(),
+            url::form_urlencoded::byte_serialize(export_id.as_bytes()).collect::<String>(),
+        )
+    };
     let feed_resp = http
         .post(&feed_api)
         .timeout(Duration::from_secs(20))
@@ -600,7 +821,7 @@ pub async fn probe_share_url(
         .header("Content-Type", "application/json")
         .header("Origin", "https://channels.weixin.qq.com")
         .header("Referer", &referer)
-        .header("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36")
+        .header("User-Agent", YUANBAO_UA)
         .json(&serde_json::json!({
             "baseReq": { "generalToken": general_token },
             "exportId": export_id
@@ -619,10 +840,40 @@ pub async fn probe_share_url(
         .with_reason("wechat_channels")
     })?;
 
+    if let Some(err_code) = feed_val.get("errCode").and_then(|v| v.as_i64()).filter(|&c| c != 0) {
+        let msg = jstr(&feed_val, &["errMsg"])
+            .or_else(|| jstr(&feed_val, &["data", "errMsg", "content"]))
+            .or_else(|| jstr(&feed_val, &["data", "errMsg", "title"]))
+            .unwrap_or("视频号详情接口返回错误");
+        return Err(Failure::new(
+            ErrorCode::NoMedia,
+            format!("视频号接口提示：{msg}（可在桌面微信播放并使用「视频号捕获」）"),
+            format!("get_feed_info errCode={err_code}: {}", feed_text.chars().take(240).collect::<String>()),
+        )
+        .with_reason("wechat_channels"));
+    }
+
+    if let Some(err_content) = jstr(&feed_val, &["data", "errMsg", "content"])
+        .or_else(|| jstr(&feed_val, &["data", "errMsg", "title"]))
+    {
+        return Err(Failure::new(
+            ErrorCode::NoMedia,
+            format!("该视频号作品暂时无法预览：{err_content}"),
+            format!("get_feed_info data.errMsg: {}", feed_text.chars().take(240).collect::<String>()),
+        )
+        .with_reason("wechat_channels"));
+    }
+
     let mut feed = parse_feed_json(&feed_val, "share_url").ok_or_else(|| {
+        let mt = ju64(&feed_val, &["data", "feedInfo", "mediaType"]);
+        let msg = if matches!(mt, Some(t) if t != 4 && t != 0) {
+            "该视频号分享链接是图文/非视频作品，暂不支持直链下载".to_string()
+        } else {
+            tr!("该视频号链接未包含可下载的视频流，请尝试在微信中打开并使用「视频号捕获」")
+        };
         Failure::new(
             ErrorCode::NoMedia,
-            tr!("该视频号链接未包含可下载的视频流，请尝试在微信中打开并使用「视频号捕获」"),
+            msg,
             format!("get_feed_info missing media: {}", feed_text.chars().take(240).collect::<String>()),
         )
         .with_reason("wechat_channels")
@@ -647,6 +898,7 @@ pub async fn probe_share_url(
     let key = feed.decode_key.as_deref().and_then(parse_decode_key);
     let mut headers = BTreeMap::new();
     headers.insert("Referer".into(), "https://channels.weixin.qq.com/".into());
+    headers.insert("User-Agent".into(), YUANBAO_UA.into());
     Ok(Probed::DirectEncrypted {
         title: feed.title,
         author: (!feed.author.is_empty()).then_some(feed.author),
@@ -747,6 +999,50 @@ mod tests {
         assert_eq!(feed.specs[0].file_format, "xWT111");
         assert!(feed.download_url(Some("xWT111")).contains("X-snsvideoflag=xWT111"));
         assert!(feed.download_url(None).contains("&token=xyz999"));
+    }
+
+    #[test]
+    fn parse_finder_preview_feed_info_json() {
+        let sample = serde_json::json!({
+            "errCode": 0,
+            "data": {
+                "feedInfo": {
+                    "id": "export_998877",
+                    "mediaType": 4,
+                    "description": "开源视频下载器实测演示 #效率工具",
+                    "videoUrl": "https://finder.video.qq.com/fallback.mp4",
+                    "coverUrl": "https://finder.video.qq.com/cover.jpg",
+                    "duration": 62,
+                    "h264VideoInfo": {
+                        "videoUrl": "https://finder.video.qq.com/h264_1080p.mp4?token=ok"
+                    },
+                    "h265VideoInfo": {
+                        "videoUrl": "https://finder.video.qq.com/h265_1080p.mp4"
+                    }
+                },
+                "authorInfo": {
+                    "nickname": "创作者阿凯"
+                }
+            }
+        });
+        let feed = parse_feed_json(&sample, "share_url").unwrap();
+        assert_eq!(feed.id, "export_998877");
+        assert_eq!(feed.title, "开源视频下载器实测演示");
+        assert_eq!(feed.author, "创作者阿凯");
+        assert_eq!(feed.url, "https://finder.video.qq.com/h264_1080p.mp4?token=ok");
+        assert_eq!(feed.decode_key, None);
+        assert_eq!(feed.duration_ms, 62_000);
+        assert_eq!(feed.download_url(None), "https://finder.video.qq.com/h264_1080p.mp4?token=ok");
+    }
+
+    #[test]
+    fn normalize_and_extract_yuanbao_cookie() {
+        let raw = "Cookie: foo=bar; hy_user=u12345; hy_token=tok_abcdef";
+        let norm = normalize_yuanbao_cookie(raw).unwrap();
+        assert!(norm.starts_with("hy_source=web; hy_user=u12345; hy_token=tok_abcdef"));
+        assert_eq!(extract_cookie_value(&norm, "hy_user").as_deref(), Some("u12345"));
+        assert_eq!(extract_cookie_value(&norm, "hy_token").as_deref(), Some("tok_abcdef"));
+        assert!(normalize_yuanbao_cookie("hy_user=only_user").is_err());
     }
 
     #[test]

@@ -61,7 +61,7 @@ pub fn extract_url(input: &str) -> Option<String> {
         }
     }
     static URL_RE: once_cell::sync::Lazy<regex::Regex> =
-        once_cell::sync::Lazy::new(|| regex::Regex::new(r"https?://[^\s\u{3000}<>\[\]()（）【】「」『』《》“”‘’，。！？；：、]+").unwrap());
+        once_cell::sync::Lazy::new(|| regex::Regex::new(r#"https?://[\x21-\x7E&&[^<>\[\](){}"']]+"#).unwrap());
     for m in URL_RE.find_iter(trimmed) {
         let candidate = m.as_str().trim_end_matches(|c: char| matches!(c, '.' | ',' | ';' | ':' | '!' | '?' | ')' | ']' | '}'));
         if let Ok(u) = Url::parse(candidate) {

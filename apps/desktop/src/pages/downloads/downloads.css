@@ -390,3 +390,90 @@
     backdrop-filter: none;
   }
 }
+
+/* 同站点待登录任务聚合横幅（>=2 条同站任务时合并到列表顶部，行内退为单行轻提示） */
+.cp-login-agg-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 6px 20px 4px;
+}
+
+.cp-login-agg {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 14px;
+  border-radius: var(--r-lg, 14px);
+  background: var(--card);
+  box-shadow: 0 0 0 0.5px var(--line-2), 0 2px 10px rgba(0, 0, 0, 0.04);
+}
+
+.cp-login-agg[data-tone="warn"] {
+  background: color-mix(in srgb, var(--warn) 7%, var(--card));
+  box-shadow: 0 0 0 0.5px color-mix(in srgb, var(--warn) 32%, var(--line)), 0 2px 10px rgba(0, 0, 0, 0.03);
+}
+
+.cp-login-agg[data-tone="wait"] {
+  background: color-mix(in srgb, var(--accent) 6%, var(--card));
+  box-shadow: 0 0 0 0.5px color-mix(in srgb, var(--accent) 28%, var(--line));
+}
+
+.cp-login-agg .ico {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: var(--well);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+
+.cp-login-agg .copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cp-login-agg .copy b {
+  font-size: 13px;
+  font-weight: 590;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.cp-login-agg .copy small {
+  font-size: 12px;
+  color: var(--ink-3);
+  line-height: 1.4;
+}
+
+.cp-login-agg .acts {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.cp-inline-wait {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 3px 9px;
+  border-radius: 99px;
+  background: var(--well);
+  font-size: 12px;
+  color: var(--ink-2);
+}
+
+.cp-inline-wait[data-tone="warn"] > svg {
+  color: var(--warn);
+  flex: none;
+}
+
+.cp-inline-wait[data-tone="wait"] {
+  color: var(--accent);
+}

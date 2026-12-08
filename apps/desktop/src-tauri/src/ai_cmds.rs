@@ -44,12 +44,35 @@ pub async fn ai_save_config(
             clear_key,
         },
     };
-    ai_studio::ai_save_config(&st.core, merged).await.map_err(e)
+    let res = ai_studio::ai_save_config(&st.core, merged).await.map_err(e)?;
+    let _ = st.core.lib.cache_clear_key("idle_bi_done");
+    let _ = st.core.lib.cache_clear_key("idle_bi_err");
+    Ok(res)
 }
 
 #[tauri::command]
 pub async fn ai_test_connection(st: State<'_, App>) -> R<AiTestResult> {
     ai_studio::ai_test_connection(&st.core).await.map_err(e)
+}
+
+/// 实时拉取云端 API / 本地 Ollama / LM Studio / 自托管 OpenAI 兼容网关的可用模型列表
+#[tauri::command]
+pub async fn ai_fetch_models(
+    st: State<'_, App>,
+    base_url: String,
+    api_key: Option<String>,
+    provider: Option<String>,
+    use_image_key: Option<bool>,
+) -> R<Vec<String>> {
+    ai_studio::fetch_api_models(
+        &st.core,
+        &base_url,
+        api_key.as_deref(),
+        provider.as_deref(),
+        use_image_key.unwrap_or(false),
+    )
+    .await
+    .map_err(e)
 }
 
 #[tauri::command]

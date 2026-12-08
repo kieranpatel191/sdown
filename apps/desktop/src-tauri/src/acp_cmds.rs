@@ -67,6 +67,8 @@ pub fn acp_save_routes(
         clear_image_key.unwrap_or(false),
     )
     .map_err(e)?;
+    let _ = st.core.lib.cache_clear_key("idle_bi_done");
+    let _ = st.core.lib.cache_clear_key("idle_bi_err");
     let agents = acp_gateway::list_agents(data);
     Ok(json!({
         "agents": agents,

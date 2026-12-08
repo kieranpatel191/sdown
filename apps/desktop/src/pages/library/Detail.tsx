@@ -25,6 +25,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu } from "@/components/ui/dropdown-menu";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { Select } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { TextField } from "@/components/ui/text-field";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -33,9 +34,21 @@ import { errText, fileSrc, invoke, native, platform } from "@/lib/bridge";
 import { bare, home } from "@/lib/format";
 import { notify } from "@/lib/notify";
 import { modKey } from "@/lib/os";
+import { useApp } from "@/lib/store";
+import { setCategory } from "./categories";
+import {
+  hasOpenOverlay,
+  isMenuOrToggleTarget,
+  isTypingTarget,
+  seekMediaBy,
+  toggleMediaMute,
+  toggleMediaPlay,
+  toggleVideoFullscreen,
+} from "@/lib/playerKeys";
 import { getPref, setPref } from "@/lib/prefs";
 import { go, type Page } from "@/lib/route";
 import { Collapse, Icon, IconSwap, TipIcon } from "@/parts";
+import { VideoCaptionOverlay } from "@/parts/VideoCaptionOverlay";
 import { addTag, copyLink, moveToTrash, openFile, openSource, redownload, removeTag, REVEAL, revealFile, shareToAI, useOp } from "./act";
 import { Breakdown } from "./Breakdown";
 import { Convert } from "./Convert";
@@ -254,6 +267,7 @@ function useMediaSrc(path: string, want: boolean): string {
 function Preview({ a, ref }: { a: Asset; ref?: Ref<PreviewHandle> }) {
   const [play, setPlay] = useState(false);
   const [bad, setBad] = useState(false);
+  const [curTime, setCurTime] = useState(0);
   const [seekBadge, setSeekBadge] = useState<number | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -330,6 +344,61 @@ function Preview({ a, ref }: { a: Asset; ref?: Ref<PreviewHandle> }) {
     return () => window.clearTimeout(timer);
   }, [play, bad]);
 
+  // 详情页行内播放器激活时：捕获 Space/K 播停、←/→ ±5s、J/L ±10s、M 静音、F 全屏（避免再叠弹第二个速览窗）
+  useEffect(() => {
+    if (!play || bad) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (isTypingTarget(e.target) || isMenuOrToggleTarget(e.target) || hasOpenOverlay()) return;
+      const m = media.current;
+      if (!m) return;
+      const lower = e.key.toLowerCase();
+      if (e.code === "Space" || e.key === " " || lower === "k") {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!e.repeat) toggleMediaPlay(m);
+        return;
+      }
+      if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        e.stopPropagation();
+        seekMediaBy(m, -5);
+        return;
+      }
+      if (e.key === "ArrowRight") {
+        e.preventDefault();
+        e.stopPropagation();
+        seekMediaBy(m, 5);
+        return;
+      }
+      if (lower === "j") {
+        e.preventDefault();
+        e.stopPropagation();
+        seekMediaBy(m, -10);
+        return;
+      }
+      if (lower === "l") {
+        e.preventDefault();
+        e.stopPropagation();
+        seekMediaBy(m, 10);
+        return;
+      }
+      if (lower === "m") {
+        e.preventDefault();
+        e.stopPropagation();
+        toggleMediaMute(m);
+        return;
+      }
+      if (lower === "f" && videoRef.current) {
+        e.preventDefault();
+        e.stopPropagation();
+        toggleVideoFullscreen(videoRef.current);
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [play, bad]);
+
   return (
     <div ref={wrapRef} className="cp-preview lib-preview" data-kind={a.type} data-gone={!a.exists || undefined} data-playing={(play && !bad) || undefined}>
       {play && isVideo(a) && !bad ? (
@@ -341,11 +410,13 @@ function Preview({ a, ref }: { a: Asset; ref?: Ref<PreviewHandle> }) {
           autoPlay
           playsInline
           onLoadedMetadata={(e) => applyPendingSeek(e.currentTarget)}
+          onTimeUpdate={(e) => setCurTime(e.currentTarget.currentTime)}
           onError={() => setBad(true)}
         />
       ) : (
         <Cover a={a} bars={44} />
       )}
+      {play && isVideo(a) && !bad && <VideoCaptionOverlay assetId={a.id} currentTime={curTime} compact />}
       {play && isAudio(a) && !bad && (
         <audio
           ref={keepAudio}
@@ -595,8 +666,30 @@ function Section({ id, title, openSignal, children }: { id: string; title: strin
 function Info({ a, onOpenAsset }: { a: Asset; onOpenAsset: (id: number) => void }) {
   const url = sourceUrl(a);
   const parent = useParent(a.parent_id ?? null);
+  const categories = useApp((s) => s.categories);
   return (
     <dl className="cp-kv lib-kv">
+      {categories.length > 0 && (
+        <>
+          <dt className="lib-cat-dt">分类</dt>
+          <dd className="lib-cat-dd">
+            <Select
+              size="sm"
+              aria-label="素材分类"
+              className="lib-cat-select"
+              value={a.categoryId != null ? String(a.categoryId) : ""}
+              onChange={(v) => {
+                const cid = v ? Number(v) : null;
+                void setCategory([a.id], cid);
+              }}
+              options={[
+                { value: "", label: "未分类" },
+                ...categories.map((c) => ({ value: String(c.id), label: c.name })),
+              ]}
+            />
+          </dd>
+        </>
+      )}
       <dt>{t("来源")}</dt>
       <dd>
         {url ? (
@@ -696,21 +789,24 @@ function Tags({ a }: { a: Asset }) {
 
   return (
     <div className="cp-tags lib-tags">
-      {tags.map((tag) => (
-        <Badge key={tag} size="md" className="lib-tag">
-          {tag}
-          <button
-            className="x"
-            aria-label={t("去掉标签「{tag}」", { tag })}
-            onClick={() => {
-              setTags((L) => L.filter((x) => x !== tag));
-              removeTag(a, tag).then((r) => r && setTags(r));
-            }}
-          >
-            <Icon icon={Cancel01Icon} size={10} stroke={2.2} />
-          </button>
-        </Badge>
-      ))}
+      {tags.map((tag) => {
+        const isAi = a.aiTags?.includes(tag);
+        return (
+          <Badge key={tag} size="md" className="lib-tag" data-ai={isAi || undefined}>
+            {isAi ? `✦ ${tag}` : tag}
+            <button
+              className="x"
+              aria-label={t("去掉标签「{tag}」", { tag })}
+              onClick={() => {
+                setTags((L) => L.filter((x) => x !== tag));
+                removeTag(a, tag).then((r) => r && setTags(r));
+              }}
+            >
+              <Icon icon={Cancel01Icon} size={10} stroke={2.2} />
+            </button>
+          </Badge>
+        );
+      })}
       {adding ? (
         <TextField
           ref={input}

@@ -32,10 +32,11 @@ import { errText, invoke, native, reveal } from "@/lib/bridge";
 import { bytes, clock } from "@/lib/format";
 import { notify } from "@/lib/notify";
 import { clearParams, go, useRoute } from "@/lib/route";
+import { addJob, onEvent } from "@/lib/store";
 import type { ImageBatchResult, SniffedImage, SniffedStream, SnifferStatus } from "@/lib/types";
 import { Collapse, Icon, SiteIcon } from "@/parts";
 import { EngineOrb, setCaptureLivePatch } from "@/parts/EngineOrb";
-import { copyWithToast } from "@/shell/actions";
+import { copyWithToast, openSiteLogin } from "@/shell/actions";
 import { Topbar } from "@/shell/Topbar";
 
 export type ChannelsSpec = {
@@ -77,6 +78,18 @@ type WxProxyStatus = {
   upstreamProxy?: string | null;
 };
 
+type YuanbaoStatus = {
+  loggedIn: boolean;
+  source: "login" | "manual" | "none" | string;
+  hasManualCookie: boolean;
+};
+
+const WECHAT_CHANNELS_RE = /(?:^https?:\/\/)?(?:weixin\.qq\.com\/sph\/|channels\.weixin\.qq\.com\/(?:web|finder-preview)\/)/i;
+
+function isWechatChannelsUrl(raw: string): boolean {
+  return WECHAT_CHANNELS_RE.test(raw.trim());
+}
+
 const KIND_BADGE: Record<string, string> = {
   hls: "高清分片流",
   dash: "自适应流",
@@ -95,8 +108,22 @@ function fmtSecs(sec: number): string {
 
 export function Capture() {
   const route = useRoute();
-  const initialTab = route.params.get("tab") === "web" || route.params.get("url") ? "web" : "desktop";
+  const initialIncomingUrl = route.params.get("url")?.trim() || "";
+  const initialTab =
+    route.params.get("tab") === "desktop" || isWechatChannelsUrl(initialIncomingUrl)
+      ? "desktop"
+      : route.params.get("tab") === "web" || initialIncomingUrl
+        ? "web"
+        : "desktop";
   const [tab, setTab] = useState<"desktop" | "web">(initialTab);
+
+  // ---------- 0. 微信视频号分享链接 · 腾讯元宝免代理直下 ----------
+  const [ybStatus, setYbStatus] = useState<YuanbaoStatus | null>(null);
+  const [shareUrl, setShareUrl] = useState(isWechatChannelsUrl(initialIncomingUrl) ? initialIncomingUrl : "");
+  const [shareBusy, setShareBusy] = useState(false);
+  const [showYbCookie, setShowYbCookie] = useState(false);
+  const [ybCookieRaw, setYbCookieRaw] = useState("");
+  const [ybCookieBusy, setYbCookieBusy] = useState(false);
 
   // ---------- 1. 微信视频号与桌面应用监听 ----------
   const [st, setSt] = useState<WxProxyStatus | null>(null);
@@ -131,6 +158,15 @@ export function Capture() {
   const [snBusy, setSnBusy] = useState(false);
   const [silentAudio, setSilentAudio] = useState(true);
   const [recSaving, setRecSaving] = useState(false);
+
+  const reloadYuanbao = useCallback(async () => {
+    try {
+      const s = await invoke<YuanbaoStatus>("yuanbao_status");
+      setYbStatus(s);
+    } catch {
+      /* 非原生环境忽略 */
+    }
+  }, []);
 
   const reloadProxy = useCallback(async () => {
     try {
@@ -175,6 +211,16 @@ export function Capture() {
     const autoRaw = route.params.get("auto") ?? route.params.get("autoOpen");
     const shouldAuto = autoRaw === "1" || autoRaw === "true" || autoRaw === "";
 
+    if (incomingUrl && isWechatChannelsUrl(incomingUrl)) {
+      setTab("desktop");
+      setShareUrl(incomingUrl);
+      clearParams();
+      if (q === "web") {
+        notify("视频号分享链接需走「腾讯元宝直链」通道", "网页端会强制要求微信扫码无法播放，已为你切到上方直链解析区");
+      }
+      return;
+    }
+
     if (q === "desktop" || q === "web") setTab(q);
     if (incomingUrl) {
       if (q !== "desktop") setTab("web");
@@ -199,6 +245,13 @@ export function Capture() {
       setSnUrl((prev) => (prev.trim() ? prev : snStatus.currentUrl));
     }
   }, [snStatus?.open, snStatus?.currentUrl]);
+
+  useEffect(() => {
+    reloadYuanbao();
+    return onEvent("login", (ev) => {
+      if (ev.site === "yuanbao") void reloadYuanbao();
+    });
+  }, [reloadYuanbao]);
 
   useEffect(() => {
     reloadProxy();
@@ -381,6 +434,81 @@ export function Capture() {
     }
   };
 
+  /* ---------------- 腾讯元宝直链解析与 Cookie 管理 ---------------- */
+
+  const startYuanbaoLogin = async () => {
+    await openSiteLogin({ site: "yuanbao" });
+  };
+
+  const submitShareDownload = async () => {
+    if (shareBusy) return;
+    const raw = shareUrl.trim();
+    const matched = raw.match(/https?:\/\/[^\s]+/i)?.[0] ?? raw;
+    if (!matched) {
+      notify("请先粘贴微信视频号分享链接", "例如 https://weixin.qq.com/sph/...");
+      return;
+    }
+    if (!isWechatChannelsUrl(matched)) {
+      notify("这不是微信视频号分享链接", "已支持 https://weixin.qq.com/sph/... 链接");
+      return;
+    }
+    if (!ybStatus?.loggedIn) {
+      notify("请先微信扫码登录一次腾讯元宝", "登录完成后系统会自动开始解析并下载");
+      try {
+        const j = await addJob({ url: matched, origin: "ui" });
+        await invoke("login_open", { site: "yuanbao", jobId: j.id, kind: "login" });
+        go("downloads", { t: j.id });
+      } catch (e) {
+        notify("未能打开腾讯元宝登录", errText(e));
+      }
+      return;
+    }
+    setShareBusy(true);
+    try {
+      const j = await addJob({ url: matched, origin: "ui" });
+      setShareUrl("");
+      notify("已通过腾讯元宝开始解析并下载", "完成后自动存入素材库");
+      go("downloads", { t: j.id });
+    } catch (e) {
+      notify("未能添加视频号下载任务", errText(e));
+    } finally {
+      setShareBusy(false);
+    }
+  };
+
+  const saveManualYuanbaoCookie = async () => {
+    if (ybCookieBusy) return;
+    if (!ybCookieRaw.trim()) {
+      notify("请先粘贴腾讯元宝 Cookie");
+      return;
+    }
+    setYbCookieBusy(true);
+    try {
+      const res = await invoke<{ loggedIn: boolean; retried: number }>("yuanbao_save_cookie", { raw: ybCookieRaw.trim() });
+      setYbCookieRaw("");
+      setShowYbCookie(false);
+      await reloadYuanbao();
+      notify(
+        "已保存腾讯元宝 Cookie",
+        res.retried > 0 ? `已自动重试 ${res.retried} 个等待中的视频号任务` : "现在可直接粘贴视频号分享链接下载原画 MP4",
+      );
+    } catch (e) {
+      notify("Cookie 格式未通过校验", errText(e));
+    } finally {
+      setYbCookieBusy(false);
+    }
+  };
+
+  const clearManualYuanbaoCookie = async () => {
+    try {
+      await invoke("yuanbao_clear_cookie");
+      await reloadYuanbao();
+      notify("已清除手动保存的元宝 Cookie");
+    } catch (e) {
+      notify("清除失败", errText(e));
+    }
+  };
+
   /* ---------------- 网页嗅探与录制操作 ---------------- */
 
   const openSniffer = async (hidden = false) => {
@@ -388,6 +516,15 @@ export function Capture() {
     const u = snUrl.trim();
     if (!u) {
       notify("请先输入或粘贴网页地址");
+      return;
+    }
+    if (isWechatChannelsUrl(u)) {
+      setTab("desktop");
+      setShareUrl(u);
+      notify(
+        "视频号分享链接无需网页嗅探",
+        "微信网页端会强制扫码且无法播放，已切到「腾讯元宝免代理直下」通道，一键即可下原画 MP4",
+      );
       return;
     }
     setSnBusy(true);
@@ -432,6 +569,12 @@ export function Capture() {
         const u = snUrl.trim();
         if (!u) {
           notify("请先输入网页地址并打开播放");
+          return;
+        }
+        if (isWechatChannelsUrl(u)) {
+          setTab("desktop");
+          setShareUrl(u);
+          notify("视频号分享链接无需网页录制", "已切到「腾讯元宝免代理直下」通道，登录元宝后可直接下载无水印原画 MP4");
           return;
         }
         const opened = await invoke<SnifferStatus>("sniffer_open", { url: u, hidden: false });
@@ -571,14 +714,116 @@ export function Capture() {
         <div className="cp-page-in sd-cap-wrap">
           {tab === "desktop" ? (
             <div className="sd-cap-stack">
-              {/* 1. 微信视频号主视觉白卡 */}
+              {/* 0. 方式一：微信视频号分享链接 · 腾讯元宝免代理直下（推荐） */}
+              <section className="cp-pane sd-wx-hero sd-yb-hero">
+                <div className="sd-wx-hero-top">
+                  <div className="sd-yb-badge-ico" aria-hidden="true">
+                    <SiteIcon site="yuanbao" size={22} />
+                  </div>
+                  <div className="sd-wx-hero-copy">
+                    <div className="sd-yb-title-row">
+                      <h2>粘贴视频号分享链接 · 腾讯元宝免代理直下</h2>
+                      <span className="sd-yb-pill" data-on={ybStatus?.loggedIn ? "true" : "false"}>
+                        {ybStatus?.loggedIn
+                          ? ybStatus.source === "manual"
+                            ? "元宝 Cookie 已就绪"
+                            : "腾讯元宝已登录"
+                          : "待登录腾讯元宝"}
+                      </span>
+                    </div>
+                    <p>
+                      无需安装证书或改动系统代理。用微信扫码登录一次腾讯元宝后，在首页下载框或下方直接粘贴{" "}
+                      <code>weixin.qq.com/sph/...</code> 即可直下无水印原画 MP4。
+                    </p>
+                  </div>
+                  <div className="sd-wx-hero-act">
+                    <Button
+                      size="sm"
+                      className="cp-pill"
+                      variant={ybStatus?.loggedIn ? "secondary" : "primary"}
+                      icon={<Icon icon={ybStatus?.loggedIn ? CheckmarkCircle02Icon : Globe02Icon} size={14} />}
+                      onClick={startYuanbaoLogin}
+                    >
+                      {ybStatus?.loggedIn ? "重新登录元宝" : "扫码登录腾讯元宝"}
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="sd-sn-bar">
+                  <TextField
+                    value={shareUrl}
+                    onChange={(e) => setShareUrl(e.target.value)}
+                    placeholder="粘贴微信视频号分享链接（https://weixin.qq.com/sph/...）"
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") void submitShareDownload();
+                    }}
+                  />
+                  <Button
+                    size="sm"
+                    className="cp-pill"
+                    variant="primary"
+                    loading={shareBusy}
+                    icon={<Icon icon={Download04Icon} size={14} />}
+                    onClick={submitShareDownload}
+                  >
+                    {ybStatus?.loggedIn ? "解析并下载" : "登录并下载"}
+                  </Button>
+                </div>
+
+                <div className="sd-yb-foot">
+                  <button
+                    type="button"
+                    className="cp-rawbtn"
+                    aria-expanded={showYbCookie}
+                    onClick={() => setShowYbCookie((v) => !v)}
+                  >
+                    <span>无法扫码？手动粘贴浏览器里的元宝 Cookie</span>
+                    <Icon icon={ArrowDown01Icon} size={13} className="chev" />
+                  </button>
+                  {ybStatus?.hasManualCookie && (
+                    <Button size="sm" variant="ghost" onClick={clearManualYuanbaoCookie}>
+                      清除手动 Cookie
+                    </Button>
+                  )}
+                </div>
+
+                <Collapse open={showYbCookie}>
+                  <div className="sd-yb-cookie-box">
+                    <p>
+                      在浏览器登录 <code>yuanbao.tencent.com</code> 后，按 F12 打开开发者工具 → Network → 复制任意请求头里的完整{" "}
+                      <code>Cookie</code>（需包含 <code>hy_user</code> 与 <code>hy_token</code>），仅以 <code>0600</code> 权限保存在本机。
+                    </p>
+                    <div className="sd-sn-bar">
+                      <TextField
+                        value={ybCookieRaw}
+                        onChange={(e) => setYbCookieRaw(e.target.value)}
+                        placeholder="hy_source=web; hy_user=...; hy_token=..."
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") void saveManualYuanbaoCookie();
+                        }}
+                      />
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        className="cp-pill"
+                        loading={ybCookieBusy}
+                        onClick={saveManualYuanbaoCookie}
+                      >
+                        保存 Cookie
+                      </Button>
+                    </div>
+                  </div>
+                </Collapse>
+              </section>
+
+              {/* 1. 方式二：微信电脑版播放捕获代理 */}
               <section className="cp-pane sd-wx-hero">
                 <div className="sd-wx-hero-top">
                   <EngineOrb size={38} state={running ? "sniff" : "idle"} interactive />
                   <div className="sd-wx-hero-copy">
-                    <h2>在微信里点开播放，这里就能存下原画</h2>
+                    <h2>方式二：在微信电脑版点开播放，自动捕获原画</h2>
                     <p>
-                      开启监听后打开微信电脑版，点开任意视频号、小程序视频或音频播放，原画内容会自动出现在下方列表；关闭监听或退出 sdown 时会自动恢复系统网络。
+                      适合在 Mac 微信内边刷边存（无需复制分享链接）。开启监听后打开微信电脑版播放视频号或小程序视频，原画内容会自动出现在下方列表；关闭监听或退出 sdown 时自动恢复系统网络。
                     </p>
                   </div>
                   <div className="sd-wx-hero-act">

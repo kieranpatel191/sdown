@@ -63,16 +63,19 @@ const CJK = /[㐀-䶿一-鿿豈-﫿぀-ヿ]/;
 const ALNUM = /[A-Za-z0-9]/;
 const gap = (a, b) => !!a && !!b && ((CJK.test(a) && ALNUM.test(b)) || (ALNUM.test(a) && CJK.test(b)));
 
+/** 将用户可见文案中的上游品牌名统一替换为 sdown，不改动多语言词典键 */
+const brand = s => s.replace(/\bCaptae\b/g, 'sdown');
+
 /** 不在代码里写死的原文：有译文用译文，没有原样返回 */
 export function tAny(key, params) {
   const [tpl, cjk] = lookup(key, params && params.n);
-  if (!params) return tpl;
-  return tpl.replace(/\{(\w+)\}/g, (m, name, off) => {
+  if (!params) return brand(tpl);
+  return brand(tpl.replace(/\{(\w+)\}/g, (m, name, off) => {
     if (params[name] === undefined) return m;
     const v = String(params[name]);
     if (!cjk) return v;
     return (gap(tpl[off - 1], v[0]) ? ' ' : '') + v + (gap(v[v.length - 1], tpl[off + m.length]) ? ' ' : '');
-  });
+  }));
 }
 
 /** 界面文字：原文要直接写成字面量 tr('…')，scripts/i18n.py 从源码里找它们 */

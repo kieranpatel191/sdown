@@ -37,6 +37,7 @@ import { CaptaeLogo, Icon, MiniRing, type HugeIcon } from "@/parts";
 import { openCommandPalette } from "@/parts/CommandPalette";
 import { EngineOrb, useCaptureLive, useEngineState } from "@/parts/EngineOrb";
 import { Checklist } from "@/dialogs/Onboarding";
+import { UpdateRow } from "./AppUpdate";
 import { downloadSniffed, openDialog } from "./actions";
 
 type ThemeMode = "light" | "dark" | "system";
@@ -557,6 +558,7 @@ export function Sidebar({ onToggle }: { onToggle: () => void }) {
 
         <div className="cp-side-ck">
           <Checklist />
+          <UpdateRow />
         </div>
       </div>
 

@@ -212,6 +212,30 @@ pub struct Settings {
     /// 下载完成后自动执行的快捷动作
     #[serde(default)]
     pub post_download_action: String,
+    /// 下载/入库后自动字幕策略：bilingual（自动中英双语，默认）/ orig（仅原声）/ off（关闭）
+    #[serde(default = "default_sub_auto_mode")]
+    pub subtitle_auto_mode: String,
+    /// 播放器默认字幕显示模式：zh-en（中上英下）/ en-zh / zh / en / orig / off
+    #[serde(default = "default_sub_display_mode")]
+    pub subtitle_display_mode: String,
+    /// 字幕翻译引擎来源：auto（优先已下载的本机离线小模型，否则跟随 AI 引擎）/ local（本机离线小模型）/ ai（跟随云端 API 或 ACP）
+    #[serde(default = "default_sub_translate_engine")]
+    pub subtitle_translate_engine: String,
+    /// 内置离线翻译模型代号：hunyuan-mt-7b（默认）/ translategemma-4b / hy-mt-1.8b
+    #[serde(default = "default_local_llm_model")]
+    pub local_llm_model: String,
+    /// 字幕识别/翻译就绪后，是否自动无损封装多轨软字幕进原 MP4/MKV（-c copy 零画质损失，默认关）
+    #[serde(default)]
+    pub subtitle_auto_embed_mp4: bool,
+    /// 自动检查并后台下载 sdown 客户端更新（连接 sdown.sopc.club/updater/latest.json，minisign 验签，默认开）
+    #[serde(default = "default_true")]
+    pub app_auto_update: bool,
+    /// 新下载入库的素材是否自动归入已有 AI 分类（默认开）
+    #[serde(default = "default_true")]
+    pub ai_auto_categorize: bool,
+    /// AI 归类时对简介较少的素材是否附上封面（支持多模态视觉模型时，默认开）
+    #[serde(default = "default_true")]
+    pub ai_send_covers: bool,
 }
 
 fn default_llm_provider() -> String {
@@ -220,6 +244,22 @@ fn default_llm_provider() -> String {
 
 fn default_true() -> bool {
     true
+}
+
+fn default_sub_auto_mode() -> String {
+    "bilingual".into()
+}
+
+fn default_sub_display_mode() -> String {
+    "zh-en".into()
+}
+
+fn default_sub_translate_engine() -> String {
+    "auto".into()
+}
+
+fn default_local_llm_model() -> String {
+    "hunyuan-mt-7b".into()
 }
 
 impl Default for Settings {
@@ -268,6 +308,14 @@ impl Default for Settings {
             idle_auto_index: true,
             close_to_tray: true,
             post_download_action: String::new(),
+            subtitle_auto_mode: default_sub_auto_mode(),
+            subtitle_display_mode: default_sub_display_mode(),
+            subtitle_translate_engine: default_sub_translate_engine(),
+            local_llm_model: default_local_llm_model(),
+            subtitle_auto_embed_mp4: false,
+            app_auto_update: true,
+            ai_auto_categorize: true,
+            ai_send_covers: true,
         }
     }
 }

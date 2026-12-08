@@ -3,7 +3,7 @@
 import { useSyncExternalStore } from "react";
 import { loadLang, parseLang, setLang, loadAndSetLang, t, type Lang } from "@/i18n";
 import { errText, invoke, listenEvents } from "./bridge";
-import type { AddRequest, Boot, CallRecord, CaptaeEvent, DepStatus, Job, McpClient, Preset, Settings, Sniffed, TaskStatus } from "./types";
+import type { AddRequest, AppUpdateStatus, Boot, CallRecord, CaptaeEvent, Category, DepStatus, Job, McpClient, Preset, Settings, Sniffed, TaskStatus } from "./types";
 import { notify } from "./notify";
 
 export type AppState = {
@@ -20,6 +20,8 @@ export type AppState = {
   sniffed: Sniffed[];
   presets: Preset[];
   libraryCount: number;
+  categories: Category[];
+  uncategorized: number;
   tools: Boot["tools"];
   calls: CallRecord[];
   mcpCommand: unknown;
@@ -29,6 +31,8 @@ export type AppState = {
   tasks: Record<number, TaskStatus>;
   /** 界面语言（词表已经加载好的）。变了以后整个界面重新挂一次（main.tsx） */
   lang: Lang;
+  /** sdown 应用自身更新状态；null 表示尚未拉取 */
+  appUpdate: AppUpdateStatus | null;
 };
 
 let state: AppState = {
@@ -41,12 +45,15 @@ let state: AppState = {
   sniffed: [],
   presets: [],
   libraryCount: 0,
+  categories: [],
+  uncategorized: 0,
   tools: [],
   calls: [],
   mcpCommand: null,
   mcpClients: null,
   tasks: {},
   lang: "zh-CN",
+  appUpdate: null,
 };
 
 const subs = new Set<() => void>();
@@ -124,6 +131,7 @@ function handle(ev: CaptaeEvent) {
       invoke<number>("library_count")
         .then((n) => setState({ libraryCount: n }))
         .catch(() => undefined);
+      void loadCategories();
       break;
     case "agent_call":
       // 同一次调用的后续（进行中 → 完成）原地更新、时间留开始的那一刻（后端每次推送都带当时的时间；和旧界面一样）
@@ -137,6 +145,9 @@ function handle(ev: CaptaeEvent) {
       break;
     case "task":
       setState((s) => ({ tasks: { ...s.tasks, [ev.task.id]: ev.task } }));
+      break;
+    case "app_update":
+      setState({ appUpdate: ev.status });
       break;
   }
   bus.get(ev.type)?.forEach((f) => {
@@ -198,6 +209,8 @@ export async function boot() {
         sniffed: b.sniffed,
         presets: b.presets,
         libraryCount: b.libraryCount,
+        categories: b.categories ?? [],
+        uncategorized: b.uncategorized ?? 0,
         tools: b.tools,
         calls: b.calls,
         mcpCommand: b.mcpCommand,
@@ -209,6 +222,9 @@ export async function boot() {
     await loadAndSetLang(l).catch(() => undefined);
     setState({ ready: true, offline: errText(e), lang: l }, true);
   }
+  invoke<AppUpdateStatus>("app_update_status")
+    .then((st) => setState({ appUpdate: st }))
+    .catch(() => undefined);
   pollMcp();
   setInterval(() => {
     if (!document.hidden) pollMcp();
@@ -231,6 +247,13 @@ export function pollMcp() {
 export function loadDeps(): Promise<void> {
   return invoke<DepStatus[]>("deps_status")
     .then((d) => setState({ deps: d }, true))
+    .catch(() => undefined);
+}
+
+/** 重新读取素材库全部分类与未分类数量 */
+export function loadCategories(): Promise<void> {
+  return invoke<{ items: Category[]; none: number }>("library_categories")
+    .then((r) => setState({ categories: r.items ?? [], uncategorized: r.none ?? 0 }, true))
     .catch(() => undefined);
 }
 

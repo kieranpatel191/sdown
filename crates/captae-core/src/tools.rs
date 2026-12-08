@@ -52,6 +52,8 @@ pub enum Tool {
     GalleryDl,
     /// whisper.cpp 原生命令行：零 Python 语音转文字（macOS Metal 加速）
     WhisperCli,
+    /// llama.cpp 原生服务：离线 Metal 加速本地小模型字幕翻译
+    LlamaServer,
 }
 
 impl Tool {
@@ -67,6 +69,7 @@ impl Tool {
             Tool::Bbdown => "BBDown",
             Tool::GalleryDl => "gallery-dl",
             Tool::WhisperCli => "whisper-cli",
+            Tool::LlamaServer => "llama-server",
         }
     }
 }
@@ -160,7 +163,7 @@ impl Runner for DesktopRunner {
     }
     fn has(&self, tb: &Toolbox, t: Tool) -> bool {
         match t {
-            Tool::Re | Tool::Bbdown | Tool::GalleryDl | Tool::WhisperCli => tb.desktop_path(t).is_ok(),
+            Tool::Re | Tool::Bbdown | Tool::GalleryDl | Tool::WhisperCli | Tool::LlamaServer => tb.desktop_path(t).is_ok(),
             _ => true,
         }
     }
@@ -191,6 +194,7 @@ impl AndroidRunner {
             Tool::Bbdown => "libbbdown.so",
             Tool::GalleryDl => "libgallerydl.so",
             Tool::WhisperCli => "libwhisper.so",
+            Tool::LlamaServer => "libllamaserver.so",
         }
     }
 }
@@ -391,6 +395,12 @@ impl Toolbox {
             }
             return which(name).ok_or_else(|| missing(name));
         }
+        if t == Tool::LlamaServer {
+            if let Some(p) = self.bundled_llama_server() {
+                return Ok(p);
+            }
+            return which(name).ok_or_else(|| missing(name));
+        }
         if t == Tool::YtDlp {
             if let Some((_, p)) = self.managed_ytdlp() {
                 return Ok(p);
@@ -583,8 +593,10 @@ impl Toolbox {
                 Tool::YtDlp => Some(self.ytdlp_source()),
                 Tool::Deno => self.js_runtime().map(|r| r.source),
                 Tool::GalleryDl => path.as_ref().map(|p| {
-                    let s = p.to_string_lossy();
-                    if s.contains("gallery-dl.pyz") {
+                    let s = p.to_string_lossy().replace('\\', "/");
+                    if s.contains("gallery-dl.pyz")
+                        || self.sidecar_dir.as_ref().is_some_and(|d| p.starts_with(d))
+                    {
                         "bundled"
                     } else if s.contains("engines/gallery-dl") {
                         "managed"
@@ -602,14 +614,17 @@ impl Toolbox {
         let version = ok.then(|| {
             if cfg!(target_os = "macos") {
                 "whisper.cpp (Metal)".to_string()
+            } else if cfg!(windows) {
+                "whisper.cpp (Windows Native)".to_string()
             } else {
                 "whisper.cpp".to_string()
             }
         });
         let source = path.as_ref().map(|p| {
+            let s = p.to_string_lossy().replace('\\', "/");
             if self.override_of("whisper-cli").is_some() {
                 "custom"
-            } else if self.sidecar_dir.as_ref().is_some_and(|d| p.starts_with(d)) || p.to_string_lossy().contains("binaries/whisper-cli") {
+            } else if self.sidecar_dir.as_ref().is_some_and(|d| p.starts_with(d)) || s.contains("binaries/whisper-cli") || s.contains("whisper-cli/") {
                 "bundled"
             } else {
                 "system"
@@ -625,18 +640,22 @@ impl Toolbox {
         let mut candidates = Vec::new();
         if let Some(dir) = &self.sidecar_dir {
             candidates.push(dir.join(exe_name("whisper-cli")));
+            candidates.push(dir.join("whisper-cli").join(exe_name("whisper-cli")));
             for tri in &triples {
                 candidates.push(dir.join(tri));
                 candidates.push(dir.join("binaries").join(tri));
             }
             if let Some(parent) = dir.parent() {
                 candidates.push(parent.join("Resources").join(exe_name("whisper-cli")));
+                candidates.push(parent.join("Resources").join("whisper-cli").join(exe_name("whisper-cli")));
             }
         }
         if let Ok(exe) = std::env::current_exe() {
             if let Some(exe_dir) = exe.parent() {
                 candidates.push(exe_dir.join(exe_name("whisper-cli")));
+                candidates.push(exe_dir.join("whisper-cli").join(exe_name("whisper-cli")));
                 for anc in exe_dir.ancestors().take(5) {
+                    candidates.push(anc.join("apps/desktop/src-tauri/binaries/windows/whisper-cli").join(exe_name("whisper-cli")));
                     for tri in &triples {
                         candidates.push(anc.join("binaries").join(tri));
                         candidates.push(anc.join("apps/desktop/src-tauri/binaries").join(tri));
@@ -647,9 +666,42 @@ impl Toolbox {
         #[cfg(any(debug_assertions, test))]
         {
             let dev_bins = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/desktop/src-tauri/binaries");
+            candidates.push(dev_bins.join("windows/whisper-cli").join(exe_name("whisper-cli")));
             for tri in &triples {
                 candidates.push(dev_bins.join(tri));
             }
+        }
+        candidates.into_iter().find(|p| p.is_file())
+    }
+
+    /// 查找随包附带（`Resources/llama-server/llama-server` 或 Windows `<安装目录>\llama-server\llama-server.exe`）下的原生 `llama-server`
+    fn bundled_llama_server(&self) -> Option<PathBuf> {
+        let bin_name = exe_name("llama-server");
+        let mut candidates = Vec::new();
+        if let Some(dir) = &self.sidecar_dir {
+            if let Some(parent) = dir.parent() {
+                candidates.push(parent.join("Resources/llama-server").join(&bin_name));
+            }
+            candidates.push(dir.join("llama-server").join(&bin_name));
+            candidates.push(dir.join(&bin_name));
+        }
+        if let Ok(exe) = std::env::current_exe() {
+            if let Some(exe_dir) = exe.parent() {
+                candidates.push(exe_dir.join("llama-server").join(&bin_name));
+                if let Some(parent) = exe_dir.parent() {
+                    candidates.push(parent.join("Resources/llama-server").join(&bin_name));
+                }
+                for anc in exe_dir.ancestors().take(5) {
+                    candidates.push(anc.join("binaries/llama-server").join(&bin_name));
+                    candidates.push(anc.join("apps/desktop/src-tauri/binaries/llama-server").join(&bin_name));
+                    candidates.push(anc.join("apps/desktop/src-tauri/binaries/windows/llama-server").join(&bin_name));
+                }
+            }
+        }
+        #[cfg(any(debug_assertions, test))]
+        {
+            candidates.push(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/desktop/src-tauri/binaries/llama-server").join(&bin_name));
+            candidates.push(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/desktop/src-tauri/binaries/windows/llama-server").join(&bin_name));
         }
         candidates.into_iter().find(|p| p.is_file())
     }
@@ -1088,16 +1140,23 @@ pub fn interrupt(_pid: u32) -> bool {
 /// 命令行的隐藏子命令：`captae __ctrl-c <pid>`，给 `interrupt` 当辅助进程（Windows）
 pub const CTRL_C_ARG: &str = "__ctrl-c";
 
-/// 发 Ctrl-C 的辅助程序：自己就是 captae（命令行）就用自己；桌面端用旁边的 captae.exe（安装包里的 sidecar）；
-/// 开发时测试程序在 target/<profile>/deps/ 里，captae.exe 在上一层
+/// 发 Ctrl-C 的辅助程序：自己就是 sdown（命令行）就用自己；桌面端用旁边的 sdown.exe（安装包里的 sidecar）；
+/// 开发时测试程序在 target/<profile>/deps/ 里，sdown.exe 在上一层
 #[cfg(windows)]
 fn ctrl_c_helper() -> Option<PathBuf> {
     let me = std::env::current_exe().ok()?;
-    if me.file_stem().is_some_and(|s| s.eq_ignore_ascii_case("captae")) {
+    if me.file_stem().is_some_and(|s| s.eq_ignore_ascii_case("sdown") || s.eq_ignore_ascii_case("captae")) {
         return Some(me);
     }
     let dir = me.parent()?;
-    [dir.join("captae.exe"), dir.join("../captae.exe")].into_iter().find(|p| p.is_file())
+    [
+        dir.join("sdown.exe"),
+        dir.join("../sdown.exe"),
+        dir.join("captae.exe"),
+        dir.join("../captae.exe"),
+    ]
+    .into_iter()
+    .find(|p| p.is_file())
 }
 
 /// `captae __ctrl-c <pid>` 里做的事：连到那个进程的控制台，发一次 Ctrl-C。只在辅助进程里调用：

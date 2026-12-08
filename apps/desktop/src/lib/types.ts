@@ -115,6 +115,12 @@ export type Settings = {
   browser: string;
   jsRuntimePath?: string;
   autoUpdate?: boolean;
+  /** sdown 应用自身是否自动后台下载更新 */
+  appAutoUpdate?: boolean;
+  /** 新下载入库素材是否自动归入已有 AI 分类 */
+  aiAutoCategorize?: boolean;
+  /** AI 归类时对简介较少的素材是否附上封面 */
+  aiSendCovers?: boolean;
   proxyMode?: "system" | "none" | "manual";
   proxyUrl?: string;
   /** 也读取浏览器里的登录状态（yt-dlp --cookies-from-browser）：空 = 不读；chrome / safari / edge / brave / firefox / vivaldi / opera / chromium */
@@ -159,6 +165,41 @@ export type Settings = {
   closeToTray?: boolean;
   /** 默认下载完成后自动动作 */
   postDownloadAction?: string;
+  /** 下载/入库后自动字幕策略：bilingual（自动中英双语）/ orig（仅原声）/ off（关闭） */
+  subtitleAutoMode?: string;
+  /** 播放器默认字幕显示模式：zh-en / en-zh / zh / en / orig / off */
+  subtitleDisplayMode?: string;
+  /** 字幕翻译引擎来源：auto / local / ai */
+  subtitleTranslateEngine?: string;
+  /** 内置离线翻译小模型 ID：hunyuan-mt-7b / translategemma-4b / hy-mt-1.8b */
+  localLlmModel?: string;
+  /** 后台双语翻译完成后自动无损写入原 MP4/MKV 软字幕轨 */
+  subtitleAutoEmbedMp4?: boolean;
+};
+
+export type LocalLlmModelItem = {
+  id: string;
+  name: string;
+  tagline: string;
+  badge: string;
+  sizeLabel: string;
+  ramLabel: string;
+  speedHint: string;
+  approxBytes: number;
+  recommended: boolean;
+  installed: boolean;
+  active: boolean;
+  fileBytes: number;
+};
+
+export type LocalLlmStatus = {
+  binaryReady: boolean;
+  binaryPath: string | null;
+  selectedModel: string;
+  runningModel: string | null;
+  installedCount: number;
+  translationReady?: boolean;
+  models: LocalLlmModelItem[];
 };
 
 /** 浏览器插件发现的资源 */
@@ -198,6 +239,7 @@ export type AddRequest = {
   cookies?: unknown[];
   user_agent?: string | null;
   clip_range?: string | null;
+  section?: { start: number; end?: number | null; precise?: boolean } | null;
   embed_subs?: boolean | null;
   embed_chapters?: boolean | null;
   sponsorblock?: string | null;
@@ -303,6 +345,16 @@ export type TaskStatus = {
 /** AI 助手调用记录 */
 export type CallRecord = { id: number; at: number; who: string; tool: string; args: unknown; st: "run" | "ok" | "err"; res?: unknown; ms?: number | null };
 
+/** 素材库分类（library.rs 的 Category） */
+export type Category = {
+  id: number;
+  name: string;
+  desc: string;
+  sort: number;
+  by: "user" | "ai" | string;
+  count: number;
+};
+
 export type Boot = {
   /** 系统的首选语言里第一个支持的（都不支持时 en）；settings.language 为空时用它 */
   systemLang?: string;
@@ -313,6 +365,8 @@ export type Boot = {
   sniffed: Sniffed[];
   presets: Preset[];
   libraryCount: number;
+  categories?: Category[];
+  uncategorized?: number;
   tools: { name: string; label: string }[];
   calls: CallRecord[];
   mcpCommand: unknown;
@@ -335,7 +389,25 @@ export type CaptaeEvent =
   /** 只提示一次的事（比如第一次用 YouTube 账号下载） */
   | { type: "notice"; key: string; title: string; text: string }
   /** 「设置 › 手机」有变化：配对了、撤销了、手机连上 / 断开、开关变了（src-tauri/src/remote_cmds.rs）。页面收到后再调 remote_status */
-  | { type: "remote" };
+  | { type: "remote" }
+  /** sdown 应用自身更新状态变化（src-tauri/src/app_update.rs） */
+  | { type: "app_update"; status: AppUpdateStatus };
+
+/** sdown 应用自身更新状态（app_update_status / app_update_check / app_update_download） */
+export type AppUpdateStatus = {
+  current: string;
+  state: "idle" | "checking" | "downloading" | "ready" | "available" | "installing";
+  latest?: string | null;
+  notes?: string | null;
+  progress?: number | null;
+  lastCheck?: number | null;
+  error?: { step: "check" | "download" | "install"; message: string; at: number } | null;
+  blocked?: "dmg" | "translocated" | "readonly" | "no_pkexec" | "unsupported" | "test" | null;
+  kind: "app" | "nsis" | "appimage" | "deb" | "unknown";
+  updatedFrom?: string | null;
+  installOnQuit: boolean;
+  auto: boolean;
+};
 
 /** 一台配对过的手机（captae-remote server::DeviceView） */
 export type RemoteDevice = { id: string; name: string; platform: "ios" | "android" | "other"; pairedAt: number; lastSeen?: number; online: boolean };
@@ -355,8 +427,19 @@ export type McpClient = { name: string; connected: boolean; [k: string]: unknown
 
 /** 设置里「已登录的网站」的一行（login_sites，见 src-tauri/src/login.rs）。
  *  site：youtube / bilibili / x …，其他网站是 host:example.com；at：在 Captae 里登录 / 验证的时间（毫秒，可能没有）；
- *  gain：登录以后有什么用；note：后端给的一句说明（登录失效等） */
-export type LoginSite = { site: string; name: string; state: "in" | "verified" | "out"; note?: string; gain?: string; at?: number | null };
+ *  health：ok | expiring（<=7天） | expired | out；remainingDays：距离过期剩余天数；keepaliveSupported：是否支持空闲无感保活 */
+export type LoginSite = {
+  site: string;
+  name: string;
+  state: "in" | "verified" | "out";
+  health?: "ok" | "expiring" | "expired" | "out";
+  expiresAt?: number | null;
+  remainingDays?: number | null;
+  keepaliveSupported?: boolean;
+  note?: string;
+  gain?: string;
+  at?: number | null;
+};
 
 /** 登录窗口顶上那条工具条的状态（login_bar_state，Rust 也会主动推给 window.captaeLoginBar） */
 export type LoginBarState = {
@@ -372,6 +455,8 @@ export type LoginBarState = {
   auto: boolean;
   /** 和主界面一样的语言 */
   lang?: string;
+  /** 「在浏览器里登录」按钮状态（仅登录模式，验证模式为 null） */
+  browser?: { state: "ready" } | { state: "waiting"; name: string } | { state: "noext" } | null;
 };
 
 /** yt-dlp 用的 JS 运行时（tools.rs 的 JsRuntime） */

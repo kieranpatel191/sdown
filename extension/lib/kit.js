@@ -7,6 +7,12 @@
 import { tr, decimal } from './i18n.js';
 
 const ICONS = {
+  /* 放进网站操作栏的下载按钮用的三个（自己画的，不是 Hugeicons）：和 X、小红书、YouTube Shorts 自己的线性图标同一种画法（圆头、不封口），
+   * B 站「点赞 投币 收藏 转发」是实心图标，下载也用实心的；下载过了的那个把箭头换成勾 */
+  dlLine: '<path d="M12 4v11" stroke="currentColor" stroke-linecap="round"/><path d="M7 10.5l5 5 5-5" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 20h14" stroke="currentColor" stroke-linecap="round"/>',
+  dlDone: '<path d="M6.5 11.5l3.8 3.8L17.5 8" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 20h14" stroke="currentColor" stroke-linecap="round"/>',
+  dlFill: '<path d="M12 2.5a1.6 1.6 0 0 1 1.6 1.6v8.6l3-3a1.6 1.6 0 1 1 2.27 2.26l-5.74 5.74a1.6 1.6 0 0 1-2.26 0L5.13 11.96A1.6 1.6 0 1 1 7.4 9.7l3 3V4.1A1.6 1.6 0 0 1 12 2.5ZM4 19.9a1.6 1.6 0 0 1 1.6-1.6h12.8a1.6 1.6 0 1 1 0 3.2H5.6A1.6 1.6 0 0 1 4 19.9Z" fill="currentColor" stroke="none"/>',
+  dlFillDone: '<path d="M9.06 17.06a1.6 1.6 0 0 1-1.13-.47l-3.2-3.2A1.6 1.6 0 1 1 7 11.13l2.06 2.07 7.94-7.94a1.6 1.6 0 1 1 2.26 2.26l-9.07 9.07a1.6 1.6 0 0 1-1.13.47ZM4 19.9a1.6 1.6 0 0 1 1.6-1.6h12.8a1.6 1.6 0 1 1 0 3.2H5.6A1.6 1.6 0 0 1 4 19.9Z" fill="currentColor" stroke="none"/>',
   // Download04Icon
   download: '<path d="M16.9504 12.1817C17.1981 12.814 16.5076 13.5726 15.1267 15.0899C13.6702 16.6902 12.9201 17.4904 12 17.5C11.0799 17.4904 10.3298 16.6902 8.87331 15.0899C7.49239 13.5726 6.80193 12.814 7.04964 12.1817C7.05868 12.1586 7.06851 12.1359 7.0791 12.1135C7.34928 11.542 8.24477 11.5029 10 11.5002V4.99998C10 4.53501 10 4.30253 10.0511 4.11179C10.1898 3.59414 10.5941 3.1898 11.1118 3.05111C11.3025 3 11.535 3 12 3C12.4649 3 12.6974 3 12.8882 3.05111C13.4058 3.1898 13.8102 3.59414 13.9489 4.11179C14 4.30253 14 4.53501 14 4.99998V11.5002C15.7552 11.5029 16.6507 11.542 16.9209 12.1135C16.9315 12.1359 16.9413 12.1586 16.9504 12.1817Z" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/><path d="M5.00006 21H19.0001" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/>',
   // ArrowDown01Icon
@@ -75,10 +81,11 @@ export function logo(size = 20) {
   return tpl.content.firstElementChild;
 }
 
-/** 进度环（16px）：p 是 0–1；busy 时是一个慢慢呼吸的点（还不知道进度） */
+/** 进度环（16px）：p 是 0–1；busy 时是一个慢慢呼吸的点（还不知道进度）。
+ *  底圈的颜色写在属性上（浮动按钮组、卡片是浅色玻璃，用它）；放进网站操作栏的按钮在 content.js 的 NB_BASE 里用 CSS 换成跟着字色（深色网页上看得见） */
 export function ring(p = 0, busy = false) {
   tpl.innerHTML = `<svg xmlns="${SVG_NS}" class="cx-ring" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
-<circle cx="8" cy="8" r="6" fill="none" stroke="rgba(0,0,0,.12)" stroke-width="2"/>
+<circle class="bg" cx="8" cy="8" r="6" fill="none" stroke="rgba(0,0,0,.12)" stroke-width="2"/>
 <circle class="fg" cx="8" cy="8" r="6" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" pathLength="100" stroke-dasharray="0 100" transform="rotate(-90 8 8)"/>
 <circle class="dot" cx="8" cy="8" r="2.5" fill="var(--ink-3)"/></svg>`;
   const el = tpl.content.firstElementChild;

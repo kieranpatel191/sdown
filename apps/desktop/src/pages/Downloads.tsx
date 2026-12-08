@@ -24,6 +24,7 @@ import { DropdownMenu } from "@/components/ui/dropdown-menu";
 import { EmptyState } from "@/components/ui/empty-state";
 import { IconButton } from "@/components/ui/icon-button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { Spinner } from "@/components/ui/spinner";
 import { Tooltip } from "@/components/ui/tooltip";
 import { decimal, t, tAny } from "@/i18n";
 import { errText, invoke } from "@/lib/bridge";
@@ -38,13 +39,14 @@ import { addJob, getState, isActive, jobAction, onEvent, setSettings, useApp } f
 import type { Job } from "@/lib/types";
 import { Icon, IconSwap, SiteIcon } from "@/parts";
 import { EngineOrb } from "@/parts/EngineOrb";
-import { getDialog, openDialog, queueAhead, useLoginWait } from "@/shell/actions";
+import { cancelLogin, getDialog, openDialog, openLogin, queueAhead, useLoginWait } from "@/shell/actions";
 import { Topbar } from "@/shell/Topbar";
 import {
   AT,
   Composer,
   EMPTY_POWER,
   LinkIntentCard,
+  parseSectionInput,
   parseUrlTimestampSec,
   POST_DL_META,
   sanitizeMessyPaste,
@@ -54,7 +56,7 @@ import {
 } from "./downloads/Composer";
 import { Detail } from "./downloads/Detail";
 import { JobRow } from "./downloads/JobRow";
-import { FMT, inTab, recBusy, untitled, viewOf, type FmtChoice, type Tab } from "./downloads/model";
+import { FMT, groupPendingLogins, inTab, recBusy, untitled, viewOf, type FmtChoice, type Tab } from "./downloads/model";
 
 const EASE = [0.23, 1, 0.32, 1] as const;
 
@@ -101,6 +103,7 @@ export function Downloads() {
   const listRef = useRef<HTMLUListElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const busyRef = useRef(false);
+  const lastSubmittedIdRef = useRef<number | null>(null);
   const probeSeqRef = useRef(0);
   const probeCacheRef = useRef<Map<string, ProbeQuickResult>>(new Map());
 
@@ -114,6 +117,7 @@ export function Downloads() {
     [all],
   );
   const list = lists[tab];
+  const { banners: loginBanners, groupedIds: groupedLoginIds } = useMemo(() => groupPendingLogins(list), [list]);
   const selected = list.find((j) => j.id === sel) ?? list[0] ?? null;
   const mode = all.length ? "list" : "empty";
   // 主区 900px 以上才把详情放在右边一列（列表至少还有 540px，行里的清晰度选项放得下）；窄了改成点开才出来的浮卡
@@ -189,6 +193,33 @@ export function Downloads() {
       setClip(null);
     }
   }, [clip, detInput]);
+
+  // 刚提交的新任务如果瞬间失败：
+  // - 仍在「进行中」（例如 need_login / need_verify）：留在当前页签并保持选中，不乱跳；
+  // - 掉出「进行中」的普通瞬间失败：自动切到「失败」页签并保留选中，避免“闪退跳掉”错觉。
+  useEffect(() => {
+    const id = lastSubmittedIdRef.current;
+    if (id == null) return;
+    const j = jobs[id];
+    if (!j) return;
+    if (j.state === "done") {
+      lastSubmittedIdRef.current = null;
+      return;
+    }
+    if (j.state === "failed") {
+      lastSubmittedIdRef.current = null;
+      if (tab === "run" && !inTab(j, "run")) {
+        setTab("fail");
+      }
+      setSel(j.id);
+      if (j.fail?.reason === "wechat_channels" && (j.fail.code === "need_login" || j.fail.action === "login")) {
+        notify("下载视频号需先登录腾讯元宝", "微信扫码登录一次后会自动继续下载无水印 MP4", {
+          label: "立即扫码登录",
+          run: () => openLogin(j, "login"),
+        });
+      }
+    }
+  }, [jobs, tab]);
 
   // 键盘上下键、行的回调要拿到最新的列表和选中，又不能每次都换函数（行是 memo 的）
   const live = useRef({ list, selected });
@@ -300,6 +331,7 @@ export function Downloads() {
           ? {}
           : {
               clip_range: effectivePower.clipRange.trim() || null,
+              section: parseSectionInput(effectivePower.clipRange, effectivePower.clipPrecise),
               engine_override: effectivePower.engine !== "auto" ? effectivePower.engine : null,
               embed_subs: effectivePower.embedSubs,
               sponsorblock: effectivePower.sponsorblock,
@@ -321,6 +353,7 @@ export function Downloads() {
         setProbeEntry(null);
         setDismissedPrecardUrl(null);
       }
+      lastSubmittedIdRef.current = j.id;
       setTab("run");
       setSel(j.id);
       colRef.current?.scrollTo({ top: 0, behavior: reduce ? "auto" : "smooth" });
@@ -420,6 +453,7 @@ export function Downloads() {
             preset: preset || null,
             origin: "ui",
             clip_range: power.clipRange.trim() || null,
+            section: parseSectionInput(power.clipRange, power.clipPrecise),
             engine_override: power.engine !== "auto" ? power.engine : null,
             embed_subs: power.embedSubs,
             sponsorblock: power.sponsorblock,
@@ -746,6 +780,55 @@ export function Downloads() {
               </>
             }
           />
+          {loginBanners.length > 0 && (
+            <div className="cp-login-agg-stack" aria-label="同站点待登录汇总">
+              <AnimatePresence initial={false}>
+                {loginBanners.map((g) => {
+                  const waitingJob = g.jobs.find((j) => !!wait[j.id]);
+                  const isWaiting = !!waitingJob;
+                  const siteName = tAny(g.site);
+                  return (
+                    <motion.div
+                      key={g.key}
+                      className="cp-login-agg"
+                      data-tone={isWaiting ? "wait" : "warn"}
+                      initial={{ opacity: 0, ...(reduce ? {} : { y: -6 }) }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, ...(reduce ? {} : { y: -6 }), transition: { duration: 0.14, ease: EASE } }}
+                      transition={{ duration: 0.2, ease: EASE }}
+                    >
+                      <span className="ico" aria-hidden="true">
+                        {isWaiting ? <Spinner size={15} /> : <SiteIcon site={g.icon} size={18} />}
+                      </span>
+                      <div className="copy">
+                        <b>
+                          {isWaiting
+                            ? `正在等待完成${siteName}${g.kind === "verify" ? "验证" : "登录"}…`
+                            : `${g.jobs.length} 个任务等待${g.kind === "verify" ? "验证" : "登录"}${siteName}`}
+                        </b>
+                        <small>
+                          {g.key === "yuanbao"
+                            ? `微信扫码登录一次腾讯元宝后，下方 ${g.jobs.length} 个视频号任务将全部自动继续下载`
+                            : `完成一次后，下方 ${g.jobs.length} 个任务将全部自动继续下载`}
+                        </small>
+                      </div>
+                      <div className="acts">
+                        {isWaiting ? (
+                          <Button variant="ghost" size="sm" onClick={() => cancelLogin(waitingJob.id)}>
+                            {t("取消")}
+                          </Button>
+                        ) : (
+                          <Button variant="primary" size="sm" className="cp-pill" onClick={() => openLogin(g.jobs[0], g.kind)}>
+                            {g.kind === "verify" ? `去验证${siteName}并继续` : `一键登录${siteName}并继续`}
+                          </Button>
+                        )}
+                      </div>
+                    </motion.div>
+                  );
+                })}
+              </AnimatePresence>
+            </div>
+          )}
           {list.length ? (
             <ul className="cp-jobs" role="listbox" aria-label={t("下载列表")} ref={listRef}>
               {/* 换页签时整个重来、不播进场（功能性数据不重播，配方 c1）；同一页签里的增删才有进退场和让位 */}
@@ -756,6 +839,7 @@ export function Downloads() {
                     job={j}
                     view={viewOf(j, !!wait[j.id])}
                     waitKind={wait[j.id]}
+                    groupedLogin={groupedLoginIds.has(j.id)}
                     selected={selected?.id === j.id}
                     ahead={queueAhead(j, jobs)}
                     layoutOn={list.length <= 40}

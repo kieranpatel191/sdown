@@ -1,26 +1,22 @@
-﻿# 准备 Windows 安装包（NSIS）附带的外部程序。照 scripts/fetch-sidecars.sh（macOS）的做法：版本写死、核对官方校验值和签名。
+﻿# 准备 Windows x64 安装包（NSIS）附带的 11 大全量外部引擎与 CLI（与 macOS 版 100% 功能齐平，零 Python / 零 Ollama 依赖）：
 #
-#   yt-dlp         官方 yt-dlp_win.zip 2026.10.26（PyInstaller 目录版，自带 Python）。核对官方 SHA2-256SUMS，
-#                  并用 yt-dlp 官方公钥（crates/captae-core/assets/yt-dlp-public.key）验 SHA2-256SUMS.sig。
-#                  gpg 用 PATH 里的，没有就用 Git for Windows 自带的（C:\Program Files\Git\usr\bin\gpg.exe）。
-#                  放在 binaries\windows\yt-dlp\，打包后在安装目录的 yt-dlp\yt-dlp.exe
-#   deno           官方 deno-x86_64-pc-windows-msvc.zip 2.9.8（MIT），核对写死的 SHA256 和官方 .sha256sum
-#   ffmpeg/ffprobe BtbN/FFmpeg-Builds 的 win64-gpl 静态构建（带 libass），月末那次自动构建（BtbN 长期保留月末的构建），
-#                  n9.0.2（和 macOS 版的 9.0.2 对齐），核对写死的 SHA256 和 release 里的 checksums.sha256
-#   aria2c         aria2 官方的 aria2-1.37.0-win-64bit-build1.zip（静态链接，TLS 用 Windows 自己的 SChannel，不用另带证书）。
-#                  官方没有给校验值，核对的是 2026-11-24 第一次下载时算出的 SHA256（脚本里写死）
-#   captae         本仓库的命令行（插件宿主、MCP 服务器），cargo build --release -p captae-cli
-#
-# exe 放在 apps\desktop\src-tauri\binaries\，文件名带 Tauri externalBin 要求的目标后缀（ffmpeg-x86_64-pc-windows-msvc.exe），
-# 打包后和桌面端主程序在同一个目录（安装目录）。
+#   1. yt-dlp         官方 yt-dlp_win.zip 2026.10.26（PyInstaller 目录版，自带 Python，GPG 公钥验签）
+#   2. deno           官方 deno-x86_64-pc-windows-msvc.zip 2.9.8（核对固定 SHA256 + 官方 .sha256sum）
+#   3. ffmpeg         BtbN/FFmpeg-Builds win64-gpl 静态构建 n9.0.2（带 libass，支持 NVENC/AMF/QSV/libx264）
+#   4. ffprobe        同上
+#   5. aria2c         aria2 官方 1.37.0 win-64bit-build1（SChannel 原生 TLS）
+#   6. N_m3u8DL-RE    v0.6.0-beta win-x64（DASH/HLS/直播高速引擎）
+#   7. BBDown         1.6.3 win-x64（B 站 8K/杜比/弹幕高规格引擎）
+#   8. gallery-dl     v1.31.10 官方独立 Win64 exe（零 Python 图集/插画引擎）
+#   9. whisper-cli    whisper.cpp b5907 官方 win-x64（零 Python 本地语音转文字，目录版含 DLL）
+#  10. llama-server   llama.cpp b13056 官方 win-vulkan-x64（动态后端支持 Vulkan GPU + CPU 自动回退，目录版含 DLL）
+#  11. sdown          本仓库命令行（插件宿主、MCP 22 项工具、__ctrl-c 辅助进程），cargo build --release -p captae-cli
 #
 # 用法：powershell -ExecutionPolicy Bypass -File scripts\fetch-sidecars-windows.ps1 [-Force]
-#   已经准备好的会跳过；-Force 全部重新准备。下载的原始文件缓存在 target\sidecar-cache\（环境变量 CAPTAE_SIDECAR_CACHE 可改）。
-# 需要：Windows 10 / 11 / Server 2019 以上 x64、Windows PowerShell 5.1 或 PowerShell 7、Rust（MSVC 工具链）、Git for Windows（gpg）。
-# 这个文件要存成带 BOM 的 UTF-8：Windows PowerShell 5.1 不认没有 BOM 的 UTF-8，中文会读乱。
+# 这个文件必须存成带 BOM 的 UTF-8（Windows PowerShell 5.1 不认没有 BOM 的 UTF-8）。
 param([switch]$Force)
 $ErrorActionPreference = 'Stop'
-$ProgressPreference = 'SilentlyContinue'   # Windows PowerShell 5.1 的下载进度条会让下载慢几十倍
+$ProgressPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -34,28 +30,54 @@ $Cache = if ($env:CAPTAE_SIDECAR_CACHE) { $env:CAPTAE_SIDECAR_CACHE } else { Joi
 $YtdlpVer = '2026.10.26'
 $YtdlpBase = "https://github.com/yt-dlp/yt-dlp/releases/download/$YtdlpVer"
 $YtdlpAsset = 'yt-dlp_win.zip'
+
 $DenoVer = '2.9.8'
 $DenoBase = "https://github.com/denoland/deno/releases/download/v$DenoVer"
 $DenoAsset = 'deno-x86_64-pc-windows-msvc.zip'
-$DenoSha256 = 'cba84b26e0df5ae7f74fc66b86a95b866872a86292ebd84fa1e959927edd93bf'   # GitHub release 页面的摘要（2026-11-24 核对）
+$DenoSha256 = 'cba84b26e0df5ae7f74fc66b86a95b866872a86292ebd84fa1e959927edd93bf'
+
 $FfmpegTag = 'autobuild-2026-10-31-12-59'
 $FfmpegBuild = 'n9.0.2-39-g7adfbe40dc'
 $FfmpegVer = '9.0.2'
 $FfmpegBase = "https://github.com/BtbN/FFmpeg-Builds/releases/download/$FfmpegTag"
 $FfmpegAsset = "ffmpeg-$FfmpegBuild-win64-gpl-9.0.zip"
 $FfmpegSha256 = '693f3e224bc184b40524a62ca47526cfebaf2504414021b92fe75f677ad868b9'
+
 $Aria2Ver = '1.37.0'
 $Aria2Asset = "aria2-$Aria2Ver-win-64bit-build1.zip"
 $Aria2Url = "https://github.com/aria2/aria2/releases/download/release-$Aria2Ver/$Aria2Asset"
 $Aria2Sha256 = '67d015301eef0b612191212d564c5bb0a14b5b9c4796b76454276a4d28d9b288'
+
+$ReVer = 'v0.6.0-beta'
+$ReAsset = 'N_m3u8DL-RE_v0.6.0-beta_win-x64_20260629.zip'
+$ReUrl = "https://github.com/nilaoda/N_m3u8DL-RE/releases/download/$ReVer/$ReAsset"
+$ReSha256 = '3825fd42ee502f98a9378f6fdddb2f7822709f521806214f466db6935c950f1a'
+
+$BbdownVer = '1.6.3'
+$BbdownAsset = 'BBDown_1.6.3_20240814_win-x64.zip'
+$BbdownUrl = "https://github.com/nilaoda/BBDown/releases/download/$BbdownVer/$BbdownAsset"
+$BbdownSha256 = '40f1e2af0d4e74df765c6f93d2e931f9bea201d5168d0bc62dc35a54b7e0ec02'
+
+$GalleryDlVer = '1.31.10'
+$GalleryDlAsset = "gallery-dl-$GalleryDlVer-win64.exe"
+$GalleryDlUrl = "https://github.com/mikf/gallery-dl/releases/download/v$GalleryDlVer/gallery-dl.exe"
+$GalleryDlSha256 = 'aaeae0e65f056efe3ff8a6ea8ffe4d39ccfef712f14ac7ab8bbf04a61ed50202'
+
+$WhisperVer = 'b5907'
+$WhisperAsset = "whisper-$WhisperVer-bin-x64.zip"
+$WhisperUrl = "https://github.com/ggml-org/whisper.cpp/releases/download/$WhisperVer/whisper-bin-x64.zip"
+$WhisperSha256 = 'ecca07b277d943e9b9f4712856a144b857271a6b333104e511e1988e80db582b'
+
+$LlamaVer = 'b13056'
+$LlamaAsset = "llama-$LlamaVer-bin-win-vulkan-x64.zip"
+$LlamaUrl = "https://github.com/ggml-org/llama.cpp/releases/download/$LlamaVer/$LlamaAsset"
+$LlamaSha256 = 'c969971b327c8d7b64f28a7d685fda22a94edaeb67e2710d5ff70937adcb20c5'
 
 if (-not [Environment]::Is64BitOperatingSystem) { throw '只支持 64 位 Windows' }
 New-Item -ItemType Directory -Force -Path $Bin, $Win, $Cache | Out-Null
 $Tmp = Join-Path $Cache ('tmp-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force -Path $Tmp | Out-Null
 
-# 运行外部程序。Windows PowerShell 5.1 在 $ErrorActionPreference = 'Stop' 时，会把外部程序（重定向了的）stderr 输出当成错误抛出，
-# 所以调用期间临时改成 Continue；成没成功看 $LASTEXITCODE。Capture 收集 stdout + stderr 成字符串数组
 function Exec([string]$Exe, [string[]]$Arguments) {
   $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
   try { & $Exe @Arguments } finally { $ErrorActionPreference = $old }
@@ -64,10 +86,8 @@ function Capture([string]$Exe, [string[]]$Arguments) {
   $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
   try { return @(& $Exe @Arguments 2>&1 | ForEach-Object { "$_" }) } finally { $ErrorActionPreference = $old }
 }
-
 function Sha256([string]$Path) { (Get-FileHash -Algorithm SHA256 -LiteralPath $Path).Hash.ToLowerInvariant() }
 
-# 下载到缓存（已有且校验对就不再下载）
 function Fetch([string]$Url, [string]$Name, [string]$Want) {
   $f = Join-Path $Cache $Name
   if ((Test-Path -LiteralPath $f) -and $Want -and ((Sha256 $f) -eq $Want) -and -not $Force) { return $f }
@@ -82,24 +102,40 @@ function Fetch([string]$Url, [string]$Name, [string]$Want) {
   return $f
 }
 
-# 取一个网址的文本内容。Windows PowerShell 5.1 遇到 application/octet-stream（GitHub release 里的 .sha256sum、checksums.sha256 都是）
-# 时 .Content 是字节数组，不是字符串，直接拿去匹配会得到空串（2026-11-24 在 Devin 的 Windows Server 2022 上实测），这里按 UTF-8 解码
 function Get-Text([string]$Url) {
   $c = (Invoke-WebRequest -UseBasicParsing -Uri $Url).Content
   if ($c -is [byte[]]) { return [Text.Encoding]::UTF8.GetString($c) }
   return [string]$c
 }
 
-# 从 zip 里只解出指定的几个文件（按文件名匹配，不管在 zip 里的哪一层）
 function Expand-Some([string]$Zip, [string[]]$Names, [string]$Dest) {
   $z = [IO.Compression.ZipFile]::OpenRead($Zip)
   try {
     foreach ($n in $Names) {
-      $e = $z.Entries | Where-Object { $_.Name -eq $n } | Select-Object -First 1
+      $e = $z.Entries | Where-Object { $_.Name -ieq $n } | Select-Object -First 1
       if (-not $e) { throw "$Zip 里没有 $n" }
       [IO.Compression.ZipFileExtensions]::ExtractToFile($e, (Join-Path $Dest $n), $true)
     }
   } finally { $z.Dispose() }
+}
+
+# 提取目标可执行文件及 zip 里的全部同级/内层 DLL（扁平铺到目标目录，确保 Windows 无需 PATH 即可加载同目录 DLL）
+function Expand-ExeAndDlls([string]$Zip, [string]$ExeName, [string]$Dest) {
+  if (Test-Path -LiteralPath $Dest) { Remove-Item -Recurse -Force -LiteralPath $Dest }
+  New-Item -ItemType Directory -Force -Path $Dest | Out-Null
+  $z = [IO.Compression.ZipFile]::OpenRead($Zip)
+  $foundExe = $false
+  try {
+    foreach ($e in $z.Entries) {
+      if (-not $e.Name) { continue }
+      if ($e.Name -ieq $ExeName -or $e.Name -like '*.dll') {
+        $target = Join-Path $Dest $e.Name
+        [IO.Compression.ZipFileExtensions]::ExtractToFile($e, $target, $true)
+        if ($e.Name -ieq $ExeName) { $foundExe = $true }
+      }
+    }
+  } finally { $z.Dispose() }
+  if (-not $foundExe) { throw "$Zip 里没有 $ExeName" }
 }
 
 function Version-Is([string]$File, [string]$Want) {
@@ -116,7 +152,7 @@ function Find-Gpg {
 }
 
 try {
-  # ---------- yt-dlp（目录版） ----------
+  # ---------- 1. yt-dlp（目录版） ----------
   $ytExe = Join-Path $Win 'yt-dlp\yt-dlp.exe'
   if (-not (Version-Is (Join-Path $Win 'yt-dlp.version') $YtdlpVer) -or -not (Test-Path -LiteralPath $ytExe)) {
     Write-Host "准备 yt-dlp $YtdlpVer …"
@@ -127,7 +163,6 @@ try {
     if (-not $gpg) { throw '没有 gpg（装 Git for Windows 就有），验不了 yt-dlp 的签名' }
     New-Item -ItemType Directory -Force -Path (Join-Path $Tmp 'gnupg') | Out-Null
     Copy-Item -LiteralPath (Join-Path $Root 'crates\captae-core\assets\yt-dlp-public.key') -Destination (Join-Path $Tmp 'yt-dlp-public.key')
-    # 在临时目录里只传相对路径：Git 带的 gpg 是 MSYS2 编的，有的机器上（GitHub 的 Windows 机器）会把 D:/… 当成相对路径拼到当前目录后面
     Push-Location -LiteralPath $Tmp
     try {
       $null = Capture $gpg @('--homedir', 'gnupg', '--batch', '--quiet', '--import', 'yt-dlp-public.key')
@@ -145,7 +180,7 @@ try {
     Set-Content -LiteralPath (Join-Path $Win 'yt-dlp.version') -Value $YtdlpVer -Encoding ASCII
   }
 
-  # ---------- deno ----------
+  # ---------- 2. deno ----------
   $denoExe = Join-Path $Bin "deno-$Triple.exe"
   if (-not (Version-Is (Join-Path $Win 'deno.version') $DenoVer) -or -not (Test-Path -LiteralPath $denoExe)) {
     Write-Host "准备 deno $DenoVer …"
@@ -157,7 +192,7 @@ try {
     Set-Content -LiteralPath (Join-Path $Win 'deno.version') -Value $DenoVer -Encoding ASCII
   }
 
-  # ---------- ffmpeg / ffprobe ----------
+  # ---------- 3 & 4. ffmpeg / ffprobe ----------
   $ffExe = Join-Path $Bin "ffmpeg-$Triple.exe"
   $fpExe = Join-Path $Bin "ffprobe-$Triple.exe"
   if (-not (Version-Is (Join-Path $Win 'ffmpeg.version') $FfmpegBuild) -or -not (Test-Path -LiteralPath $ffExe) -or -not (Test-Path -LiteralPath $fpExe)) {
@@ -172,7 +207,7 @@ try {
     Set-Content -LiteralPath (Join-Path $Win 'ffmpeg.version') -Value $FfmpegBuild -Encoding ASCII
   }
 
-  # ---------- aria2c ----------
+  # ---------- 5. aria2c ----------
   $a2Exe = Join-Path $Bin "aria2c-$Triple.exe"
   if (-not (Version-Is (Join-Path $Win 'aria2c.version') $Aria2Ver) -or -not (Test-Path -LiteralPath $a2Exe)) {
     Write-Host "准备 aria2c $Aria2Ver …"
@@ -182,22 +217,71 @@ try {
     Set-Content -LiteralPath (Join-Path $Win 'aria2c.version') -Value $Aria2Ver -Encoding ASCII
   }
 
-  # ---------- captae 命令行 ----------
-  # 打正式包时由 build-release-windows.ps1 设好去掉本机路径的编译参数（CARGO_ENCODED_RUSTFLAGS）再调用这里
-  Write-Host '编译 captae 命令行 …'
+  # ---------- 6. N_m3u8DL-RE ----------
+  $reExe = Join-Path $Bin "N_m3u8DL-RE-$Triple.exe"
+  if (-not (Version-Is (Join-Path $Win 're.version') $ReVer) -or -not (Test-Path -LiteralPath $reExe)) {
+    Write-Host "准备 N_m3u8DL-RE $ReVer …"
+    $zip = Fetch $ReUrl $ReAsset $ReSha256
+    Expand-Some $zip @('N_m3u8DL-RE.exe') $Tmp
+    Copy-Item -Force -LiteralPath (Join-Path $Tmp 'N_m3u8DL-RE.exe') -Destination $reExe
+    Set-Content -LiteralPath (Join-Path $Win 're.version') -Value $ReVer -Encoding ASCII
+  }
+
+  # ---------- 7. BBDown ----------
+  $bbExe = Join-Path $Bin "BBDown-$Triple.exe"
+  if (-not (Version-Is (Join-Path $Win 'bbdown.version') $BbdownVer) -or -not (Test-Path -LiteralPath $bbExe)) {
+    Write-Host "准备 BBDown $BbdownVer …"
+    $zip = Fetch $BbdownUrl $BbdownAsset $BbdownSha256
+    Expand-Some $zip @('BBDown.exe') $Tmp
+    Copy-Item -Force -LiteralPath (Join-Path $Tmp 'BBDown.exe') -Destination $bbExe
+    Set-Content -LiteralPath (Join-Path $Win 'bbdown.version') -Value $BbdownVer -Encoding ASCII
+  }
+
+  # ---------- 8. gallery-dl（独立 Win64 exe，零 Python） ----------
+  $gdlExe = Join-Path $Bin "gallery-dl-$Triple.exe"
+  if (-not (Version-Is (Join-Path $Win 'gallery-dl.version') $GalleryDlVer) -or -not (Test-Path -LiteralPath $gdlExe)) {
+    Write-Host "准备 gallery-dl $GalleryDlVer …"
+    $binFile = Fetch $GalleryDlUrl $GalleryDlAsset $GalleryDlSha256
+    Copy-Item -Force -LiteralPath $binFile -Destination $gdlExe
+    Set-Content -LiteralPath (Join-Path $Win 'gallery-dl.version') -Value $GalleryDlVer -Encoding ASCII
+  }
+
+  # ---------- 9. whisper-cli（目录版，含 DLL） ----------
+  $whDir = Join-Path $Win 'whisper-cli'
+  $whExe = Join-Path $whDir 'whisper-cli.exe'
+  if (-not (Version-Is (Join-Path $Win 'whisper-cli.version') $WhisperVer) -or -not (Test-Path -LiteralPath $whExe)) {
+    Write-Host "准备 whisper-cli $WhisperVer …"
+    $zip = Fetch $WhisperUrl $WhisperAsset $WhisperSha256
+    Expand-ExeAndDlls $zip 'whisper-cli.exe' $whDir
+    Set-Content -LiteralPath (Join-Path $Win 'whisper-cli.version') -Value $WhisperVer -Encoding ASCII
+  }
+
+  # ---------- 10. llama-server（目录版，含 DLL） ----------
+  $llDir = Join-Path $Win 'llama-server'
+  $llExe = Join-Path $llDir 'llama-server.exe'
+  if (-not (Version-Is (Join-Path $Win 'llama-server.version') $LlamaVer) -or -not (Test-Path -LiteralPath $llExe)) {
+    Write-Host "准备 llama-server $LlamaVer …"
+    $zip = Fetch $LlamaUrl $LlamaAsset $LlamaSha256
+    Expand-ExeAndDlls $zip 'llama-server.exe' $llDir
+    Set-Content -LiteralPath (Join-Path $Win 'llama-server.version') -Value $LlamaVer -Encoding ASCII
+  }
+
+  # ---------- 11. sdown 命令行 ----------
+  Write-Host '编译 sdown 命令行 …'
   Push-Location $Root
   try {
     Exec cargo @('build', '--release', '-p', 'captae-cli', '--quiet')
-    if ($LASTEXITCODE -ne 0) { throw 'captae 命令行编译失败' }
+    if ($LASTEXITCODE -ne 0) { throw 'sdown 命令行编译失败' }
   } finally { Pop-Location }
   $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $Root 'target' }
-  Copy-Item -Force -LiteralPath (Join-Path $target 'release\captae.exe') -Destination (Join-Path $Bin "captae-$Triple.exe")
+  $sdownExe = Join-Path $Bin "sdown-$Triple.exe"
+  Copy-Item -Force -LiteralPath (Join-Path $target 'release\sdown.exe') -Destination $sdownExe
 
-  # ---------- 检查：PATH 里只有系统目录、HOME 和 CAPTAE_HOME 是临时目录时都能跑 ----------
-  Write-Host '检查 …'
+  # ---------- 干净 PATH 检查（11 大工具全部可独立运行） ----------
+  Write-Host '检查 11 大内置引擎与 CLI …'
   $saved = @{ PATH = $env:PATH; CAPTAE_HOME = $env:CAPTAE_HOME }
   $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
-  $env:CAPTAE_HOME = Join-Path $Tmp 'captae-home'
+  $env:CAPTAE_HOME = Join-Path $Tmp 'sdown-home'
   try {
     $tools = @(
       @{ n = 'yt-dlp'; p = $ytExe; a = '--version' },
@@ -205,12 +289,18 @@ try {
       @{ n = 'ffmpeg'; p = $ffExe; a = '-version' },
       @{ n = 'ffprobe'; p = $fpExe; a = '-version' },
       @{ n = 'aria2c'; p = $a2Exe; a = '--version' },
-      @{ n = 'captae'; p = (Join-Path $Bin "captae-$Triple.exe"); a = '--help' }
+      @{ n = 'N_m3u8DL-RE'; p = $reExe; a = '--version' },
+      @{ n = 'BBDown'; p = $bbExe; a = '--version' },
+      @{ n = 'gallery-dl'; p = $gdlExe; a = '--version' },
+      @{ n = 'whisper-cli'; p = $whExe; a = '--help' },
+      @{ n = 'llama-server'; p = $llExe; a = '--version' },
+      @{ n = 'sdown'; p = $sdownExe; a = '--help' }
     )
     foreach ($t in $tools) {
-      $out = ((Capture $t.p @($t.a)) | Select-Object -First 1 | Out-String).Trim()
-      if ($LASTEXITCODE -ne 0 -or -not $out) { throw "  $($t.n) 运行失败：$out" }
-      Write-Host ('  {0,-8} {1}' -f $t.n, $out)
+      $lines = @(Capture $t.p @($t.a))
+      $out = ($lines | Where-Object { $_.Trim() } | Select-Object -First 1 | Out-String).Trim()
+      if ($LASTEXITCODE -ne 0 -or -not $out) { throw "  $($t.n) 运行失败（退出码 $LASTEXITCODE）：$($lines -join ' ')" }
+      Write-Host ('  {0,-13} {1}' -f $t.n, $out)
     }
     $filters = (Capture $ffExe @('-hide_banner', '-filters')) -join "`n"
     if ($filters -notmatch ' subtitles ') { throw '  ffmpeg 不支持字幕烧录（缺 libass）' }

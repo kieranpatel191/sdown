@@ -15,7 +15,8 @@
       "../../../extension/": "extension/",
       "../../../licenses/": "licenses/",
       "binaries/yt-dlp/": "yt-dlp/",
-      "binaries/gallery-dl/": "gallery-dl/"
+      "binaries/gallery-dl/": "gallery-dl/",
+      "binaries/llama-server/": "llama-server/"
     },
     "macOS": {
       "signingIdentity": "-",

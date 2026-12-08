@@ -138,6 +138,9 @@ if [[ "$ID" != "-" ]]; then
   if [[ -x "$C/Resources/gallery-dl/gallery-dl.pyz" ]]; then
     try "gallery-dl" "^1\." "$C/Resources/gallery-dl/gallery-dl.pyz" --version
   fi
+  if [[ -x "$C/Resources/llama-server/llama-server" ]]; then
+    try "llama-server（离线 Metal 翻译引擎）" "version:" "$C/Resources/llama-server/llama-server" --version
+  fi
   if [[ -x "$C/MacOS/aria2c" ]]; then
     try "aria2c（带上随包的 OpenSSL 模块）" "^aria2 version" OPENSSL_MODULES="$C/Resources/aria2-libs/ossl-modules" "$C/MacOS/aria2c" --version
   fi

@@ -29,6 +29,10 @@ pub struct ShareOpts {
     pub asset_id: Option<i64>,
     pub page_title: Option<String>,
     pub max_frames: Option<usize>,
+    /// 关键帧长边最大像素（320..=1920，默认 1280；例如 800 可减小给 AI 的图片体积）
+    pub frame_width: Option<u32>,
+    /// 是否把完整 SRT 内联附在 context.md 末尾
+    pub inline_srt: bool,
     pub language: Option<String>,
     /// 放进剪贴板（agent 调用时一般不需要）
     pub copy: bool,
@@ -39,27 +43,23 @@ pub struct ShareOpts {
     pub user_agent: Option<String>,
 }
 
-/// 文字稿按约 30 秒一段，带时间戳。
+/// 文字稿按逐句输出 `[mm:ss]` 时间码（多行/双语字幕合并为单行），确保短视频与长视频每句均可被 AI 精确定位与按句切片。
 pub fn paragraphs(cues: &[Cue]) -> String {
     let mut out = String::new();
-    let mut start: Option<f64> = None;
-    let mut buf = String::new();
     for c in cues {
-        if start.is_none() {
-            start = Some(c.start);
+        let text = c
+            .text
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .collect::<Vec<_>>()
+            .join(" / ");
+        if text.is_empty() {
+            continue;
         }
-        if !buf.is_empty() {
-            buf.push(' ');
-        }
-        buf.push_str(c.text.trim());
-        if c.end - start.unwrap() >= 30.0 {
-            out.push_str(&format!("[{}] {}\n\n", clock(start.unwrap()).max("0:00".into()), buf));
-            buf.clear();
-            start = None;
-        }
-    }
-    if !buf.is_empty() {
-        out.push_str(&format!("[{}] {}\n", clock(start.unwrap_or(0.0)).max("0:00".into()), buf));
+        let ts = clock(c.start);
+        let ts = if ts.is_empty() { "0:00" } else { ts.as_str() };
+        out.push_str(&format!("[{ts}] {text}\n"));
     }
     out
 }
@@ -183,15 +183,22 @@ pub async fn share(core: &Core, o: ShareOpts, on: impl Fn(f64, &str)) -> Result<
     // 截短以后结尾可能是空格或点（Windows 会悄悄去掉，目录名就对不上了），截完再理一次
     let slug = crate::util::safe_name(&crate::util::safe_name(&a.title).chars().take(40).collect::<String>());
     let dir = core.paths.shares.join(format!("{}-{slug}", crate::util::now_ms()));
-    let frames = crate::ffmpeg::keyframes(&core.toolbox(), &a.path, &dir.join("frames"), o.max_frames.map(|n| n.clamp(1, crate::ffmpeg::MAX_FRAMES)).unwrap_or_else(|| crate::ffmpeg::auto_frames(a.duration)), a.duration).await?;
+    let max_frames = o.max_frames.map(|n| n.clamp(1, crate::ffmpeg::MAX_FRAMES)).unwrap_or_else(|| crate::ffmpeg::auto_frames(a.duration));
+    let frame_side = o.frame_width.unwrap_or(1280);
+    let frames = crate::ffmpeg::keyframes_sized(&core.toolbox(), &a.path, &dir.join("frames"), max_frames, frame_side, a.duration).await?;
 
     // 4. 打包
     let para = paragraphs(&cues);
-    let md = markdown(
+    let mut md = markdown(
         &Meta { site: &a.src, title: &a.title, uploader: &a.uploader, dur: a.duration, url: &src_url, desc: &a.desc },
         Some(&para).filter(|p| !p.is_empty()).map(|s| s.as_str()),
         &frames.iter().map(|(t, _)| *t).collect::<Vec<_>>(),
     );
+    if o.inline_srt && !cues.is_empty() {
+        md.push_str("\n## SRT\n\n```srt\n");
+        md.push_str(&subtitle::to_srt(&cues));
+        md.push_str("```\n");
+    }
     tokio::fs::write(dir.join("context.md"), &md).await?;
     if !cues.is_empty() {
         tokio::fs::write(dir.join("transcript.srt"), subtitle::to_srt(&cues)).await?;
@@ -307,9 +314,9 @@ mod tests {
     }
     #[test]
     fn md() {
-        let cues = vec![Cue { start: 0.0, end: 12.0, text: "a".into() }, Cue { start: 12.0, end: 31.0, text: "b".into() }, Cue { start: 31.0, end: 40.0, text: "c".into() }];
+        let cues = vec![Cue::simple(0.0, 12.0, "a"), Cue::simple(12.0, 31.0, "b"), Cue::simple(31.0, 40.0, "c")];
         let p = paragraphs(&cues);
-        assert_eq!(p, "[0:00] a b\n\n[0:31] c\n");
+        assert_eq!(p, "[0:00] a\n[0:12] b\n[0:31] c\n");
         let m = markdown(&Meta { site: "YouTube", title: "Sintel", uploader: "Blender", dur: Some(888.0), url: "https://y/1", desc: "" }, Some(&p), &[12.0, 60.0]);
         assert!(m.starts_with("这是一个来自 YouTube 的视频，时长 14:48，作者是 Blender。"));
         assert!(m.contains("0:12、1:00"));

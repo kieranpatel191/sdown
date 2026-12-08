@@ -1,12 +1,13 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-release="0.3.0">
+<html lang="zh-CN" data-release="0.4.0">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>sdown · 把全世界都down下来 — 最易用的视频下载工具</title>
 <meta name="description" content="把全世界都down下来 — 最易用的视频下载工具。粘贴口令收无水印原片、搜一句台词秒切片段、画面直拖压双语硬字幕、7 位 AI 专业角色逐帧拉片。全本机运行，免费开源。">
-<link rel="icon" type="image/svg+xml" href="assets/sdown-icon.svg">
-<link rel="icon" type="image/png" href="assets/sdown-icon-128.png">
+<link rel="icon" type="image/png" href="assets/sdown-icon-128.png?v=031-b1">
+<link rel="apple-touch-icon" href="assets/sdown-icon.png?v=031-b1">
+<link rel="icon" type="image/svg+xml" href="assets/sdown-icon.svg?v=031-b1">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@200..700&family=JetBrains+Mono:wght@400..700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap">
@@ -21,8 +22,9 @@
   --wrap:1200px; --gut:72px; --ease:cubic-bezier(.22,1,.36,1);
 }
 *{box-sizing:border-box;margin:0;padding:0}
-html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
-body{background:var(--paper);color:var(--text-body);font-family:var(--sans);font-size:17px;line-height:1.78;-webkit-font-smoothing:antialiased}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%;overflow-x:clip}
+body{background:var(--paper);color:var(--text-body);font-family:var(--sans);font-size:17px;line-height:1.78;-webkit-font-smoothing:antialiased;overflow-x:clip;max-width:100%}
+main,section{max-width:100%;overflow-x:clip}
 :lang(zh){line-break:strict;text-spacing-trim:normal}
 a{color:inherit}
 img,svg{display:block;max-width:100%}
@@ -36,7 +38,7 @@ button{font:inherit;color:inherit}
 .bar{position:fixed;inset:0 0 auto 0;z-index:60;height:64px;display:flex;align-items:center;border-bottom:1px solid transparent;transition:background .3s var(--ease),color .3s var(--ease),border-color .3s var(--ease)}
 .bar .wrap{width:100%;display:flex;align-items:center;justify-content:space-between;gap:20px}
 .bar .brand{display:flex;align-items:center;gap:11px;text-decoration:none;font-weight:600;letter-spacing:-.02em;font-size:18px}
-.bar .brand img{width:26px;height:26px;flex:none}
+.bar .brand img{width:28px;height:28px;flex:none;border-radius:6px;box-shadow:0 1px 4px rgba(0,0,0,.18)}
 .bar .brand small{font:500 11px var(--mono);letter-spacing:.1em;opacity:.7;margin-left:2px}
 .bar nav{display:flex;align-items:center;gap:22px}
 .bar nav a{text-decoration:none;font-size:14px;opacity:.82;transition:opacity .2s}
@@ -48,19 +50,61 @@ button{font:inherit;color:inherit}
 .bar.on-light{background:rgba(250,250,248,.94);color:var(--ink);border-bottom-color:var(--line);backdrop-filter:saturate(1.3) blur(10px)}
 .bar.on-light .cta:hover{background:var(--ink);color:#fff}
 
-/* ---------- 首屏：极简 Slogan + 3D 滚动合拢爆炸图 ---------- */
-#hero{position:relative;height:185vh;background:var(--accent);color:#fff}
+/* ---------- 首屏：30 秒产品宣传片全幅剧场（暗房电影质感） ---------- */
+#film-hero{position:relative;background:#0a0a0d;color:#fff;min-height:100svh;padding:76px 0 32px;display:flex;align-items:center;overflow:hidden;border-bottom:1px solid rgba(255,255,255,.12)}
+#film-hero::before{content:"";position:absolute;inset:0;background:radial-gradient(920px 540px at 50% 42%,rgba(0,47,167,.28),transparent 66%),radial-gradient(rgba(255,255,255,.08) 1px,transparent 1.2px);background-size:100% 100%,24px 24px;pointer-events:none}
+.fh-wrap{position:relative;z-index:2;max-width:1200px;margin:0 auto;padding:0 48px;width:100%;display:flex;flex-direction:column;gap:14px}
+.fh-head{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;flex-wrap:wrap}
+.fh-head-l{display:flex;flex-direction:column;gap:6px}
+.fh-kicker{display:inline-flex;align-items:center;gap:10px;color:#8CB4FF}
+.fh-kicker i{width:7px;height:7px;background:#6F8EFF;display:inline-block;animation:pulseDot 2.4s ease-in-out infinite}
+.fh-title{font-weight:500;font-size:clamp(22px,2.1vw,30px);line-height:1.25;letter-spacing:-.02em;color:#fff}
+.fh-title span{color:rgba(255,255,255,.6);font-weight:300;margin-left:8px;font-size:.82em}
+.fh-head-r{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.fh-link{display:inline-flex;align-items:center;gap:8px;padding:9px 16px;font:500 13.5px/1 var(--sans);border:1px solid rgba(255,255,255,.26);color:#fff;text-decoration:none;background:rgba(255,255,255,.04);transition:background .2s,color .2s,border-color .2s}
+.fh-link:hover{background:#fff;color:var(--ink);border-color:#fff}
+.fh-link.primary{background:var(--accent);border-color:var(--accent)}
+.fh-link.primary:hover{background:#fff;color:var(--accent);border-color:#fff}
+
+.hero-film{width:100%;max-width:min(1040px,calc((100svh - 262px) * 16 / 9));margin:0 auto;background:#0b0c10;border:1px solid rgba(255,255,255,.22);box-shadow:0 36px 96px -24px rgba(0,0,0,.78),0 0 0 1px rgba(0,47,167,.28);display:flex;flex-direction:column}
+.hf-top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 16px;background:#121318;border-bottom:1px solid rgba(255,255,255,.12);font-family:var(--mono);font-size:11px;letter-spacing:.08em;color:rgba(255,255,255,.76)}
+.hf-title{display:inline-flex;align-items:center;gap:8px;color:#fff}
+.hf-title i{width:7px;height:7px;background:#6F8EFF;display:inline-block}
+.hf-actions{display:flex;align-items:center;gap:8px}
+.hf-btn{background:transparent;border:1px solid rgba(255,255,255,.24);color:rgba(255,255,255,.88);padding:4px 10px;font:500 11px var(--mono);cursor:pointer;transition:background .2s,color .2s,border-color .2s}
+.hf-btn:hover{background:#fff;color:var(--ink);border-color:#fff}
+.hf-stage{position:relative;aspect-ratio:16/9;background:#0a0a0a;overflow:hidden}
+.hf-stage video{width:100%;height:100%;display:block;object-fit:cover;background:#0a0a0a}
+.hf-play-mask{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:linear-gradient(180deg,rgba(10,12,18,.16) 0%,rgba(10,12,18,.46) 100%);cursor:pointer;border:none;width:100%;transition:opacity .28s var(--ease),background .25s}
+.hf-play-mask:hover{background:linear-gradient(180deg,rgba(10,12,18,.08) 0%,rgba(10,12,18,.3) 100%)}
+.hf-play-mask.hide{opacity:0;pointer-events:none}
+.hf-play-pill{display:inline-flex;align-items:center;gap:12px;padding:15px 30px;background:var(--accent);color:#fff;border:1px solid rgba(255,255,255,.72);font:600 15.5px/1 var(--sans);letter-spacing:.01em;box-shadow:0 18px 44px rgba(0,0,0,.5);transition:transform .24s var(--ease),background .2s}
+.hf-play-mask:hover .hf-play-pill{transform:scale(1.03);background:#0a0a0a}
+.hf-play-pill svg{width:16px;height:16px;fill:currentColor}
+.hf-play-sub{font-family:var(--mono);font-size:11.5px;letter-spacing:.1em;color:rgba(255,255,255,.92);background:rgba(10,10,12,.76);padding:5px 12px}
+.hf-chapters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:rgba(255,255,255,.12);border-top:1px solid rgba(255,255,255,.12)}
+.hf-chap{background:#121318;border:none;padding:11px 14px;text-align:left;cursor:pointer;display:flex;flex-direction:column;gap:3px;position:relative;transition:background .2s}
+.hf-chap::after{content:"";position:absolute;inset:auto 0 0 0;height:2px;background:#6F8EFF;transform:scaleX(0);transform-origin:left;transition:transform .25s var(--ease)}
+.hf-chap:hover,.hf-chap.on{background:#1b1d26}
+.hf-chap.on::after{transform:scaleX(1)}
+.hf-chap span{font:600 10.5px var(--mono);color:#8CB4FF;letter-spacing:.06em}
+.hf-chap b{font-size:13px;font-weight:500;color:rgba(255,255,255,.92);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* ---------- 二屏：原首屏极简 Slogan + 3D 滚动合拢爆炸图（完整保留） ---------- */
+#hero{position:relative;height:185vh;background:var(--accent);color:#fff;overflow:clip}
 .hero-stick{position:sticky;top:0;height:100vh;min-height:660px;overflow:hidden}
 .hero-dots{position:absolute;inset:0;background-image:radial-gradient(rgba(255,255,255,.16) 1px,transparent 1.2px);background-size:22px 22px;pointer-events:none}
 .hero-grid{position:relative;height:100%;display:grid;grid-template-columns:minmax(0,5.2fr) minmax(0,6.8fr);align-items:center;gap:36px;padding-top:64px}
+.hero-grid>*{min-width:0}
 .hero-copy{display:flex;flex-direction:column;gap:22px;z-index:2}
 .hero-kicker{display:inline-flex;align-items:center;gap:10px;color:rgba(255,255,255,.78)}
 .hero-kicker i{width:7px;height:7px;background:#fff;display:inline-block;animation:pulseDot 2.4s ease-in-out infinite}
 @keyframes pulseDot{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.4;transform:scale(.75)}}
-.hero-copy h1{font-weight:500;font-size:clamp(42px,4.9vw,76px);line-height:1.08;letter-spacing:-.03em}
-.hero-copy h1 .hero-sub-slogan{display:block;margin-top:14px;font-weight:300;font-size:clamp(22px,2.3vw,34px);line-height:1.3;letter-spacing:-.015em;color:rgba(255,255,255,.9)}
+.hero-copy h1{font-weight:500;font-size:clamp(38px,4.3vw,66px);line-height:1.1;letter-spacing:-.03em}
+.hero-copy h1 .hero-main-line{display:block;white-space:nowrap}
+.hero-copy h1 .hero-sub-slogan{display:block;margin-top:14px;font-weight:300;font-size:clamp(21px,2.1vw,32px);line-height:1.3;letter-spacing:-.015em;color:rgba(255,255,255,.9)}
 .hero-copy h1 .hero-sub-slogan::before{content:"— ";opacity:.65}
-.hero-lead{font-size:clamp(16px,1.25vw,19px);line-height:1.8;color:rgba(255,255,255,.88);max-width:30em}
+.hero-lead{font-size:clamp(16px,1.2vw,18.5px);line-height:1.8;color:rgba(255,255,255,.88);max-width:30em}
 .hero-stage{position:relative;height:2.2em;font-family:var(--mono);font-size:12.5px;letter-spacing:.03em;color:#fff;border-left:2px solid #fff;padding-left:14px;display:flex;align-items:center}
 .hero-stage span{position:absolute;left:14px;right:0;opacity:0;transform:translateY(6px);transition:opacity .45s var(--ease),transform .45s var(--ease)}
 .hero-stage span.on{opacity:1;transform:none}
@@ -75,7 +119,7 @@ button{font:inherit;color:inherit}
 .btn.line{color:var(--ink);border-color:var(--ink)}
 .btn.line:hover{background:var(--ink);color:#fff}
 .btn.done{background:var(--ink)!important;color:#fff!important;border-color:var(--ink)!important}
-.hero-meta{color:rgba(255,255,255,.7);font-size:12px;letter-spacing:.06em}
+.hero-meta{color:rgba(255,255,255,.72);font-size:12px;letter-spacing:.06em}
 .hero-art{position:relative;height:min(78vh,740px);align-self:center;margin-right:calc(-1 * max(var(--gut),(100vw - var(--wrap)) / 2))}
 #pkg3d{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:pan-y}
 .tag3d{position:absolute;left:0;top:0;opacity:0;white-space:nowrap;font-family:var(--mono);font-size:12px;letter-spacing:.05em;line-height:17px;color:#fff;pointer-events:none}
@@ -86,8 +130,8 @@ button{font:inherit;color:inherit}
 @keyframes hintLine{0%{transform:scaleY(0)}50%{transform:scaleY(1)}100%{transform:scaleY(1);opacity:0}}
 
 /* ---------- 通用区块 ---------- */
-section.blk{padding:112px 0;border-bottom:1px solid var(--line)}
-.sec-head{display:grid;grid-template-columns:160px minmax(0,1fr);align-items:baseline;margin-bottom:48px}
+section.blk{padding:92px 0;border-bottom:1px solid var(--line)}
+.sec-head{display:grid;grid-template-columns:160px minmax(0,1fr);align-items:baseline;margin-bottom:40px}
 .sec-num{font-weight:800;font-size:54px;line-height:1;color:var(--num-ghost);letter-spacing:-.02em;font-variant-numeric:tabular-nums}
 .sec-head .mono{color:var(--accent-ink);display:block;margin-bottom:10px}
 .sec-head h2{font-weight:300;font-size:clamp(30px,3.6vw,50px);line-height:1.2;letter-spacing:-.02em;color:var(--text-primary)}
@@ -96,6 +140,53 @@ section.blk{padding:112px 0;border-bottom:1px solid var(--line)}
 .lede{max-width:40em;font-size:17.5px;color:var(--text-secondary);margin-top:14px}
 .reveal{opacity:0;transform:translateY(16px);transition:opacity .7s var(--ease),transform .7s var(--ease)}
 .reveal.in{opacity:1;transform:none}
+
+/* ---------- 氛围摄影插画带 & Oil Showcase 真实界面画廊 ---------- */
+.mood-banner{position:relative;margin-bottom:40px;overflow:hidden;border:1px solid var(--line);background:var(--ink)}
+.mood-banner img{width:100%;aspect-ratio:21/9;object-fit:cover;object-position:center 38%;transition:transform 1.1s var(--ease)}
+.mood-banner:hover img{transform:scale(1.022)}
+.mood-cap{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;padding:14px 22px;background:#fff;border-top:1px solid var(--line);font-size:14px;color:var(--text-secondary)}
+.mood-cap b{color:var(--text-primary);font-weight:600}
+
+.mood-spread{display:grid;grid-template-columns:minmax(0,7.5fr) minmax(0,4.5fr);gap:2px;background:var(--line);border:1px solid var(--line);margin-bottom:44px}
+.mood-spread.rev{grid-template-columns:minmax(0,4.5fr) minmax(0,7.5fr)}
+.mood-photo{position:relative;overflow:hidden;background:var(--ink)}
+.mood-photo img{width:100%;height:100%;min-height:320px;aspect-ratio:16/9;object-fit:cover;object-position:center 40%;transition:transform 1s var(--ease)}
+.mood-photo:hover img{transform:scale(1.025)}
+.mood-editorial{background:var(--ink);color:#fff;padding:38px 34px;display:flex;flex-direction:column;justify-content:space-between;gap:20px}
+.mood-editorial.light{background:var(--paper-2);color:var(--ink)}
+.mood-editorial h3{font-weight:300;font-size:clamp(24px,2.4vw,34px);line-height:1.28;letter-spacing:-.02em}
+.mood-editorial h3 b{font-weight:600}
+.mood-editorial p{font-size:15px;line-height:1.78;color:rgba(255,255,255,.76)}
+.mood-editorial.light p{color:var(--text-secondary)}
+.mood-editorial .m-foot{padding-top:16px;border-top:1px solid rgba(255,255,255,.16);font-family:var(--mono);font-size:11.5px;color:var(--accent-bright)}
+.mood-editorial.light .m-foot{border-top-color:var(--line);color:var(--accent-ink)}
+
+/* Oil Showcase 实机界面画廊 */
+.oil-stage{background:#fff;border:1px solid var(--line-strong);display:flex;flex-direction:column}
+.oil-main{position:relative;background:#0e0f13;cursor:zoom-in;overflow:hidden}
+.oil-main img{width:100%;aspect-ratio:16/9;object-fit:contain;display:block;transition:opacity .3s var(--ease),transform .6s var(--ease)}
+.oil-main:hover img{transform:scale(1.01)}
+.oil-zoom-pill{position:absolute;right:18px;bottom:18px;background:rgba(10,10,12,.82);color:#fff;border:1px solid rgba(255,255,255,.28);padding:7px 13px;font:500 11.5px var(--mono);letter-spacing:.08em;backdrop-filter:blur(6px)}
+.oil-meta-bar{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;padding:16px 22px;border-top:1px solid var(--line);background:var(--paper)}
+.oil-meta-bar h4{font-size:17px;font-weight:600;color:var(--text-primary)}
+.oil-meta-bar p{font-size:14px;color:var(--text-secondary);margin-top:2px}
+.oil-thumbs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;background:var(--line);border-top:1px solid var(--line)}
+.oil-thumb{background:var(--paper-2);border:none;padding:12px;cursor:pointer;text-align:left;display:flex;flex-direction:column;gap:8px;position:relative;transition:background .2s}
+.oil-thumb::before{content:"";position:absolute;inset:0 0 auto 0;height:3px;background:var(--accent);transform:scaleX(0);transform-origin:left;transition:transform .28s var(--ease)}
+.oil-thumb:hover,.oil-thumb.on{background:#fff}
+.oil-thumb.on::before{transform:scaleX(1)}
+.oil-thumb img{width:100%;aspect-ratio:16/9;object-fit:cover;border:1px solid var(--line)}
+.oil-thumb b{font-size:13.5px;font-weight:600;color:var(--text-primary);display:block}
+.oil-thumb span{font:500 11px var(--mono);color:var(--text-helper)}
+.oil-thumb.on span{color:var(--accent-ink)}
+
+/* 全屏灯箱 */
+.lightbox{position:fixed;inset:0;z-index:120;background:rgba(8,9,12,.92);backdrop-filter:blur(10px);display:none;flex-direction:column;align-items:center;justify-content:center;padding:28px;gap:16px}
+.lightbox.open{display:flex}
+.lightbox img{max-width:min(94vw,1560px);max-height:82vh;object-fit:contain;border:1px solid rgba(255,255,255,.16)}
+.lightbox-bar{display:flex;align-items:center;justify-content:space-between;width:min(94vw,1560px);color:#fff;font-size:14px;gap:16px}
+.lightbox-close{background:#fff;color:var(--ink);border:none;padding:8px 16px;font:600 12px var(--mono);cursor:pointer}
 
 /* ---------- 场景卡片：普通人拿它干嘛 ---------- */
 .scene-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px;background:var(--line);border:1px solid var(--line)}
@@ -109,7 +200,7 @@ section.blk{padding:112px 0;border-bottom:1px solid var(--line)}
 .scene-card p.sol{font-size:15px;color:var(--text-body);line-height:1.72;margin-top:auto}
 
 /* ---------- 墨色陈述 ---------- */
-.statement{background:var(--ink);color:#fff;padding:120px 0}
+.statement{background:var(--ink);color:#fff;padding:96px 0}
 .statement .mono{color:var(--accent-bright);display:block;margin-bottom:22px}
 .statement h2{font-weight:300;font-size:clamp(32px,4.4vw,66px);line-height:1.18;letter-spacing:-.025em;max-width:18em}
 .statement h2 b{font-weight:600;color:#fff}
@@ -243,59 +334,78 @@ section.blk{padding:112px 0;border-bottom:1px solid var(--line)}
 details.tech-drawer{border:1px solid var(--line);background:var(--paper)}
 details.tech-drawer summary{padding:18px 22px;cursor:pointer;font-weight:500;font-size:15px;display:flex;justify-content:space-between;align-items:center;list-style:none}
 details.tech-drawer summary::-webkit-details-marker{display:none}
-details.tech-drawer summary::after{content:"+ 展开全部 18 条命令与 19 项 MCP 接口";font-family:var(--mono);font-size:12px;color:var(--accent-ink)}
+details.tech-drawer summary::after{content:"+ 展开全部 18 条命令与 22 项 MCP 接口";font-family:var(--mono);font-size:12px;color:var(--accent-ink)}
 details.tech-drawer[open] summary::after{content:"− 收起技术清单"}
-.drawer-in{padding:0 22px 22px;border-top:1px solid var(--line)}
+.drawer-in{padding:0 22px 22px;border-top:1px solid var(--line);overflow-x:auto}
 .cat-tabs{display:flex;gap:8px;margin:18px 0 14px;flex-wrap:wrap}
 .cat-table{width:100%;border-collapse:collapse;font-size:14px;background:#fff}
 .cat-table th,.cat-table td{padding:11px 14px;border:1px solid var(--line);text-align:left;vertical-align:top}
 .cat-table th{background:var(--paper-2);font-family:var(--mono);font-size:11.5px;letter-spacing:.08em;color:var(--text-secondary)}
 .cat-table code{font-family:var(--mono);font-size:12.5px;color:var(--accent-ink);font-weight:500}
 
-/* ---------- 技术先进性与数值化可视化 ---------- */
-.tech-viz{display:grid;grid-template-columns:minmax(0,6.2fr) minmax(0,5.8fr);gap:2px;background:var(--line);border:1px solid var(--line);margin-bottom:28px}
-.viz-panel{background:#fff;padding:34px 32px;display:flex;flex-direction:column;gap:22px}
-.viz-panel.dark{background:var(--ink);color:#fff}
-.viz-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;border-bottom:1px solid var(--line);padding-bottom:14px}
-.viz-panel.dark .viz-head{border-bottom-color:rgba(255,255,255,.16)}
-.viz-head h3{font-size:19px;font-weight:600;letter-spacing:-.01em}
-.bench-list{display:flex;flex-direction:column;gap:20px}
-.bench-row{display:flex;flex-direction:column;gap:8px}
-.bench-top{display:flex;justify-content:space-between;align-items:baseline;gap:12px;font-size:14.5px}
-.bench-top b{color:var(--text-primary);font-weight:600}
-.bench-gain{font:600 12px var(--mono);color:var(--accent-ink);background:var(--accent-soft);padding:2px 8px}
-.bench-bars{display:flex;flex-direction:column;gap:5px}
-.btrack{display:grid;grid-template-columns:86px minmax(0,1fr) 72px;align-items:center;gap:10px;font-family:var(--mono);font-size:11.5px;color:var(--text-secondary)}
-.btrack .rail{height:10px;background:var(--paper-2);position:relative;overflow:hidden}
-.btrack .fill{position:absolute;inset:0 auto 0 0;width:0;transition:width 1s var(--ease)}
-.btrack .fill.sdown{background:var(--accent)}
-.btrack .fill.legacy{background:#b8b8b2}
-.viz-in .btrack .fill{width:var(--w)}
-.btrack .val{text-align:right;font-weight:600;color:var(--text-primary)}
-.btrack .val.muted{font-weight:400;color:var(--text-helper)}
+/* ---------- 06 功能全景数字化看板 & 5 站视觉化路线 ---------- */
+.spec-bento{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px;background:var(--line);border:1px solid var(--line);margin-bottom:28px}
+.spec-tile{background:#fff;padding:30px 26px 26px;display:flex;flex-direction:column;gap:12px;position:relative}
+.spec-tile.ikb{background:var(--accent);color:#fff}
+.spec-tile.ink{background:var(--ink);color:#fff}
+.spec-tile .sp-k{font-family:var(--mono);font-size:11px;letter-spacing:.1em;color:var(--accent-ink);display:flex;justify-content:space-between;align-items:center}
+.spec-tile.ikb .sp-k{color:rgba(255,255,255,.78)}
+.spec-tile.ink .sp-k{color:var(--accent-bright)}
+.spec-big{font-weight:200;font-size:clamp(40px,4vw,60px);line-height:.98;letter-spacing:-.04em;color:var(--text-primary);font-variant-numeric:tabular-nums;margin:4px 0 2px}
+.spec-tile.ikb .spec-big,.spec-tile.ink .spec-big{color:#fff}
+.spec-big small{font-size:.36em;font-weight:500;letter-spacing:0;margin-left:4px}
+.spec-tile h3{font-size:16.5px;font-weight:600;color:var(--text-primary)}
+.spec-tile.ikb h3,.spec-tile.ink h3{color:#fff}
+.spec-tile p{font-size:14px;line-height:1.68;color:var(--text-secondary)}
+.spec-tile.ikb p{color:rgba(255,255,255,.86)}
+.spec-tile.ink p{color:rgba(255,255,255,.76)}
+.sp-meter{margin-top:auto;padding-top:12px;display:flex;flex-direction:column;gap:6px}
+.sp-bar{height:6px;background:var(--paper-2);overflow:hidden;display:flex;gap:2px}
+.spec-tile.ikb .sp-bar{background:rgba(255,255,255,.2)}
+.spec-tile.ink .sp-bar{background:rgba(255,255,255,.14)}
+.sp-fill{height:100%;width:0;background:var(--accent);transition:width 1s var(--ease)}
+.spec-tile.ikb .sp-fill{background:#fff}
+.spec-tile.ink .sp-fill{background:var(--accent-bright)}
+.viz-in .sp-fill{width:var(--w)}
+.sp-tags{display:flex;flex-wrap:wrap;gap:5px;margin-top:auto;padding-top:8px}
+.sp-tags span{font:500 11px var(--mono);padding:3px 7px;border:1px solid var(--line);color:var(--text-secondary);background:var(--paper)}
+.spec-tile.ikb .sp-tags span{border-color:rgba(255,255,255,.32);background:rgba(255,255,255,.1);color:#fff}
+.spec-tile.ink .sp-tags span{border-color:rgba(255,255,255,.22);background:rgba(255,255,255,.06);color:rgba(255,255,255,.88)}
 
-.tower-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;align-items:end;height:210px;padding-top:16px}
-.tower-col{display:flex;flex-direction:column;justify-content:flex-end;gap:10px;height:100%}
-.tower-val{font-weight:300;font-size:clamp(26px,2.4vw,34px);line-height:1;letter-spacing:-.03em;color:#fff}
-.tower-val small{font-size:.42em;color:var(--accent-bright);font-weight:500;margin-left:2px}
-.tower-rail{height:110px;background:rgba(255,255,255,.08);display:flex;align-items:flex-end;overflow:hidden;border-bottom:1px solid rgba(255,255,255,.28)}
-.tower-bar{width:100%;height:0;background:var(--accent);transition:height 1s var(--ease)}
-.tower-bar.hi{background:#fff}
-.viz-in .tower-bar{height:var(--h)}
-.tower-lbl{font-size:12.5px;line-height:1.45;color:rgba(255,255,255,.72)}
+/* 5 站视觉化实现路线图 */
+.route-box{background:var(--ink);color:#fff;border:1px solid var(--ink);padding:36px 34px;margin-bottom:28px;display:flex;flex-direction:column;gap:26px}
+.route-head{display:flex;justify-content:space-between;align-items:flex-end;gap:20px;flex-wrap:wrap;border-bottom:1px solid rgba(255,255,255,.16);padding-bottom:18px}
+.route-head h3{font-size:22px;font-weight:500;letter-spacing:-.015em}
+.route-track{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:14px;position:relative}
+.route-track::before{content:"";position:absolute;top:15px;left:0;right:0;height:1px;background:rgba(255,255,255,.2);pointer-events:none}
+.rnode{position:relative;display:flex;flex-direction:column;gap:10px;padding:0;text-align:left;background:transparent;border:none;color:inherit;cursor:pointer}
+.rnode .rdot{width:30px;height:30px;background:var(--ink);border:1px solid rgba(255,255,255,.45);display:grid;place-items:center;font:600 11px var(--mono);color:#fff;position:relative;z-index:1;transition:background .25s,border-color .25s,color .25s}
+.rnode:hover .rdot,.rnode.on .rdot{background:var(--accent);border-color:#fff;color:#fff}
+.rnode .rmetric{font:600 11.5px var(--mono);color:var(--accent-bright)}
+.rnode h4{font-size:15.5px;font-weight:600;color:#fff;line-height:1.35}
+.rnode p{font-size:13px;line-height:1.6;color:rgba(255,255,255,.68)}
+.rnode.on p{color:rgba(255,255,255,.92)}
+.route-detail{background:#15151a;border:1px solid rgba(255,255,255,.16);border-left:3px solid var(--accent-bright);padding:18px 22px;display:flex;justify-content:space-between;align-items:center;gap:20px;flex-wrap:wrap}
+.route-detail .rd-main{font-size:15px;line-height:1.7;color:rgba(255,255,255,.9);max-width:48em}
+.route-detail .rd-main b{color:#fff}
+.route-detail .rd-wheel{font:500 12px var(--mono);color:var(--accent-bright);white-space:nowrap}
 
-.pipe-strip{margin-top:auto;padding-top:18px;border-top:1px solid rgba(255,255,255,.16);display:flex;flex-direction:column;gap:10px}
-.pipe-segs{display:flex;height:10px;gap:2px}
-.pipe-segs i{display:block;height:100%;background:var(--accent-bright)}
-.pipe-segs i.w{background:#fff}
-.pipe-segs i.d{background:rgba(255,255,255,.28)}
-.pipe-meta{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;font-family:var(--mono);font-size:11px;color:rgba(255,255,255,.72)}
-
-.auth-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px;background:var(--line);border:1px solid var(--line)}
-.auth-card{background:var(--paper);padding:24px 22px;display:flex;flex-direction:column;gap:8px}
-.auth-card .mono{color:var(--accent-ink);font-size:11px}
-.auth-card h4{font-size:16.5px;font-weight:600;color:var(--text-primary)}
-.auth-card p{font-size:14px;color:var(--text-secondary);line-height:1.68}
+/* 10 大轮子交互矩阵 + 画质阶梯 */
+.wheels-strip{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:2px;background:var(--line);border:1px solid var(--line)}
+.w-panel{background:#fff;padding:28px 26px;display:flex;flex-direction:column;gap:16px}
+.w-panel h4{font-size:17px;font-weight:600;color:var(--text-primary);display:flex;justify-content:space-between;align-items:center}
+.wheel-pills{display:flex;flex-wrap:wrap;gap:6px}
+.wpill{padding:7px 12px;border:1px solid var(--line);background:var(--paper);font:500 12.5px var(--mono);color:var(--text-primary);cursor:pointer;transition:background .2s,color .2s,border-color .2s}
+.wpill:hover{border-color:var(--ink)}
+.wpill.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+.wheel-desc{background:var(--paper-2);border-left:3px solid var(--accent);padding:13px 16px;font-size:14px;line-height:1.68;color:var(--text-body);min-height:68px}
+.qual-steps{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;align-items:end;height:126px;padding-top:10px}
+.qstep{display:flex;flex-direction:column;justify-content:flex-end;gap:6px;height:100%}
+.qstep .qbar{width:100%;height:0;background:var(--paper-3);border-top:2px solid var(--ink);transition:height .9s var(--ease)}
+.qstep.top .qbar{background:var(--accent);border-top-color:var(--accent)}
+.viz-in .qstep .qbar{height:var(--qh)}
+.qstep b{font:600 13px var(--mono);color:var(--text-primary)}
+.qstep span{font-size:11.5px;color:var(--text-helper)}
 
 /* ---------- Mac 顺手细节 4 格 ---------- */
 .craft-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;background:var(--line);border:1px solid var(--line)}
@@ -304,8 +414,50 @@ details.tech-drawer[open] summary::after{content:"− 收起技术清单"}
 .craft-cell h3{font-size:18px;font-weight:600;color:var(--text-primary);margin-top:4px}
 .craft-cell p{font-size:14.5px;color:var(--text-secondary);line-height:1.68}
 
+/* ---------- 06 深度优化与版本资讯 ---------- */
+.opt-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px;background:var(--line);border:1px solid var(--line);margin-bottom:32px}
+.opt-card{background:#fff;padding:28px 26px;display:flex;flex-direction:column;gap:12px}
+.opt-card.hi{background:var(--accent);color:#fff}
+.opt-card.ink{background:var(--ink);color:#fff}
+.opt-k{display:flex;justify-content:space-between;align-items:center;gap:8px;font:500 11px var(--mono);letter-spacing:.1em;color:var(--accent-ink)}
+.opt-card.hi .opt-k{color:rgba(255,255,255,.82)}
+.opt-card.ink .opt-k{color:var(--accent-bright)}
+.opt-card h3{font-size:19px;font-weight:600;letter-spacing:-.015em;line-height:1.32;color:var(--text-primary)}
+.opt-card.hi h3,.opt-card.ink h3{color:#fff}
+.opt-card p{font-size:14.5px;line-height:1.72;color:var(--text-secondary)}
+.opt-card.hi p{color:rgba(255,255,255,.88)}
+.opt-card.ink p{color:rgba(255,255,255,.78)}
+.opt-tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:auto;padding-top:10px}
+.opt-tags span{font:500 11px var(--mono);padding:3px 8px;border:1px solid var(--line);background:var(--paper);color:var(--text-secondary)}
+.opt-card.hi .opt-tags span{border-color:rgba(255,255,255,.32);background:rgba(255,255,255,.1);color:#fff}
+.opt-card.ink .opt-tags span{border-color:rgba(255,255,255,.22);background:rgba(255,255,255,.06);color:rgba(255,255,255,.88)}
+
+.news-box{background:#fff;border:1px solid var(--line);display:flex;flex-direction:column}
+.news-bar{padding:18px 24px;background:var(--paper-2);border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap}
+.news-bar-title{display:inline-flex;align-items:center;gap:10px;font:600 12px var(--mono);letter-spacing:.08em;color:var(--ink)}
+.news-bar-title i{width:7px;height:7px;background:var(--accent);display:inline-block}
+.news-list{display:flex;flex-direction:column}
+.news-row{display:grid;grid-template-columns:168px minmax(0,1fr);gap:24px;padding:24px 26px;border-bottom:1px solid var(--line);align-items:start}
+.news-row:last-child{border-bottom:none}
+.news-row[hidden]{display:none}
+.news-ver{display:flex;flex-direction:column;gap:6px}
+.news-ver .vtag{align-self:flex-start;font:600 12px var(--mono);padding:4px 10px;border:1px solid var(--ink);background:var(--paper);color:var(--ink)}
+.news-ver .vtag.latest{background:var(--accent);border-color:var(--accent);color:#fff}
+.news-ver time{font:500 11.5px var(--mono);color:var(--text-helper)}
+.news-ver .vkind{font-size:12.5px;color:var(--text-secondary)}
+.news-body h4{font-size:18px;font-weight:600;color:var(--text-primary);margin-bottom:8px;letter-spacing:-.01em}
+.news-body p{font-size:14.5px;line-height:1.72;color:var(--text-secondary);margin-bottom:10px}
+.news-pts{list-style:none;display:grid;gap:6px}
+.news-pts li{font-size:13.8px;line-height:1.62;color:var(--text-body);padding-left:14px;position:relative}
+.news-pts li::before{content:"";position:absolute;left:0;top:.62em;width:5px;height:5px;background:var(--accent)}
+.news-pts code{font-family:var(--mono);font-size:12px;background:var(--paper-2);padding:1px 5px;border:1px solid var(--line)}
+.news-guard{background:var(--ink);color:#fff;padding:18px 26px;display:flex;justify-content:space-between;align-items:center;gap:18px;flex-wrap:wrap;border-top:2px solid var(--accent)}
+.news-guard b{color:#fff}
+.news-guard p{font-size:13.5px;line-height:1.65;color:rgba(255,255,255,.8);max-width:62em}
+.news-guard .mono{color:var(--accent-bright);white-space:nowrap}
+
 /* ---------- 下载区（IKB 高对比） ---------- */
-#download{background:var(--accent);color:#fff;padding:112px 0;position:relative;overflow:hidden}
+#download{background:var(--accent);color:#fff;padding:96px 0;position:relative;overflow:hidden}
 #download .hero-dots{opacity:.65}
 .dl-grid{position:relative;display:grid;grid-template-columns:minmax(0,6.2fr) minmax(0,5.8fr);gap:40px;align-items:stretch}
 .dl-card{background:#fff;color:var(--ink);padding:38px 36px;display:flex;flex-direction:column;gap:20px}
@@ -316,6 +468,11 @@ details.tech-drawer[open] summary::after{content:"− 收起技术清单"}
 .dl-meta{display:flex;flex-wrap:wrap;gap:8px;font-family:var(--mono);font-size:11.5px;color:var(--text-secondary)}
 .dl-meta span{padding:4px 9px;background:var(--paper-2);border:1px solid var(--line)}
 .dl-sha{font-family:var(--mono);font-size:11.5px;color:var(--text-helper);word-break:break-all;border-top:1px solid var(--line);padding-top:14px}
+.dl-whatsnew{margin-top:2px;padding-top:14px;border-top:1px solid var(--line);display:grid;gap:8px}
+.dl-whatsnew .wn-hd{font-family:var(--mono);font-size:11px;letter-spacing:.08em;color:var(--accent-ink);font-weight:700}
+.dl-whatsnew ul{list-style:none;display:grid;gap:6px}
+.dl-whatsnew li{font-size:13px;line-height:1.55;color:var(--text-body);padding-left:14px;position:relative}
+.dl-whatsnew li::before{content:"";position:absolute;left:0;top:.62em;width:5px;height:5px;border-radius:50%;background:var(--accent)}
 .cmd-box{background:#16161a;border:1px solid rgba(255,255,255,.16);padding:14px 16px;display:flex;flex-direction:column;gap:8px}
 .cmd-box .lbl{font-family:var(--mono);font-size:11px;color:var(--accent-bright);display:flex;justify-content:space-between;align-items:center}
 .cmd-box code{font-family:var(--mono);font-size:12px;color:#fff;word-break:break-all;line-height:1.6}
@@ -331,36 +488,52 @@ details.tech-drawer[open] summary::after{content:"− 收起技术清单"}
 .faq-item[open] summary::after{content:"−"}
 .faq-item p{padding:0 0 22px;max-width:46em;font-size:15.5px;color:var(--text-secondary);line-height:1.8}
 
-/* ---------- SOPC 品牌与页脚 ---------- */
+/* ---------- SOPC 品牌 ---------- */
 .brand-sec{background:var(--ink);color:#fff;padding:84px 0}
 .brand-row{display:flex;justify-content:space-between;align-items:flex-end;gap:32px;flex-wrap:wrap}
 .brand-mark{font-weight:200;font-size:clamp(34px,4.5vw,58px);letter-spacing:-.03em;line-height:1}
 .brand-mark b{font-weight:600}
 .brand-sub{font-size:15px;color:rgba(255,255,255,.7);max-width:34em;margin-top:12px}
-footer{background:var(--paper);padding:40px 0;border-top:1px solid var(--line);font-size:13.5px;color:var(--text-secondary)}
-.foot-row{display:flex;justify-content:space-between;align-items:center;gap:20px;flex-wrap:wrap}
-.foot-links{display:flex;gap:20px;flex-wrap:wrap}
-.foot-links a{text-decoration:none;border-bottom:1px solid transparent;transition:border-color .2s}
-.foot-links a:hover{border-bottom-color:var(--accent);color:var(--accent-ink)}
 
 /* ---------- 响应式 ---------- */
 @media (max-width:1024px){
   :root{--gut:32px}
-  .hero-grid,.feat-split,.feat-split.flip,.dl-grid,.tech-viz{grid-template-columns:1fr}
+  .fh-wrap{padding:0 32px}
+  #film-hero{min-height:auto;padding:88px 0 48px}
+  .hero-film{max-width:100%}
+  .hero-grid,.feat-split,.feat-split.flip,.dl-grid,.wheels-strip,.mood-spread,.mood-spread.rev{grid-template-columns:1fr;gap:32px}
   .hero-art{height:44vh;margin-right:0}
   #hero{height:auto}
-  .hero-stick{position:relative;height:auto;padding-bottom:64px}
+  .hero-stick{position:relative;height:auto;min-height:auto;padding:56px 0 64px}
+  .oil-thumbs{grid-template-columns:1fr 1fr}
+  .route-track{grid-template-columns:1fr 1fr}
+  .route-track::before{display:none}
   .sec-head{grid-template-columns:1fr;gap:10px}
   .sec-body{margin-left:0}
-  .scene-grid,.chat-grid,.auth-grid{grid-template-columns:1fr 1fr}
+  .scene-grid,.chat-grid,.spec-bento,.opt-grid{grid-template-columns:1fr 1fr}
   .craft-grid,.stat-strip{grid-template-columns:1fr 1fr}
+  .news-row{grid-template-columns:1fr;gap:12px}
   .bar nav a:not(.cta){display:none}
 }
 @media (max-width:640px){
   :root{--gut:20px}
-  .scene-grid,.chat-grid,.craft-grid,.stat-strip,.res-card,.auth-grid{grid-template-columns:1fr}
-  .tower-grid{grid-template-columns:1fr 1fr;height:auto}
-  section.blk{padding:76px 0}
+  .bar .wrap{gap:10px}
+  .bar .brand{font-size:16px;gap:8px}
+  .bar .cta{padding:7px 12px;font-size:12.5px;white-space:nowrap}
+  .fh-wrap{padding:0 20px}
+  #film-hero{padding:82px 0 40px}
+  .fh-title span{display:block;margin-left:0;margin-top:4px}
+  .hero-copy h1{font-size:clamp(28px,8vw,36px)}
+  .hero-copy h1 .hero-main-line{white-space:normal}
+  .btns .btn{width:100%;justify-content:center}
+  .hf-top{flex-wrap:wrap;gap:6px;padding:9px 12px;font-size:10px}
+  .hf-play-pill{padding:12px 18px;font-size:13.5px}
+  .hf-play-sub{font-size:10px}
+  .hf-chapters{grid-template-columns:1fr 1fr}
+  .route-detail .rd-wheel{white-space:normal;word-break:break-word}
+  .dl-card{padding:26px 20px}
+  .scene-grid,.chat-grid,.craft-grid,.stat-strip,.res-card,.spec-bento,.route-track,.opt-grid{grid-template-columns:1fr}
+  section.blk{padding:68px 0}
 }
 @media (prefers-reduced-motion:reduce){
   *{animation:none!important;transition-duration:.01ms!important}
@@ -372,18 +545,19 @@ footer{background:var(--paper);padding:40px 0;border-top:1px solid var(--line);f
 
 <header class="bar on-dark" id="bar">
   <div class="wrap">
-    <a class="brand" href="#hero">
-      <img src="assets/sdown-icon.svg" alt="sdown">
+    <a class="brand" href="#film-hero">
+      <img src="assets/sdown-icon-128.png?v=031-b1" width="28" height="28" alt="sdown">
       <span>sdown</span>
-      <small class="tnum">v0.3.0</small>
+      <small class="tnum">v0.4.0</small>
     </a>
     <nav aria-label="主导航">
+      <a href="#film-hero">宣传片</a>
       <a href="#scenarios">能干嘛</a>
+      <a href="#gallery">实机界面</a>
       <a href="#capture">收原片</a>
-      <a href="#quotes">搜台词</a>
       <a href="#subtitles">双语字幕</a>
       <a href="#studio">AI 拉片</a>
-      <a href="#tech">硬核实测</a>
+      <a href="#updates">优化与资讯</a>
       <a href="deck.html">演示 Deck</a>
       <a class="cta" href="#download">免费下载 Mac 版</a>
     </nav>
@@ -391,14 +565,56 @@ footer{background:var(--paper);padding:40px 0;border-top:1px solid var(--line);f
 </header>
 
 <main>
-<!-- ==================== 首屏 ==================== -->
-<section id="hero" aria-label="sdown 首屏">
+<!-- ==================== 首屏：30 秒产品宣传片剧场 ==================== -->
+<section id="film-hero" aria-label="sdown 30 秒产品宣传片">
+  <div class="fh-wrap">
+    <div class="fh-head">
+      <div class="fh-head-l">
+        <span class="mono fh-kicker"><i></i>SDOWN V0.4.0 · 30 秒产品发布片</span>
+        <div class="fh-title">把全世界都 down 下来<span>— 一条视频看懂全本地音视频工作台</span></div>
+      </div>
+      <div class="fh-head-r">
+        <a class="fh-link primary" href="#download">下载 Mac 版 (.dmg)</a>
+        <a class="fh-link" href="#hero">向下看 3D 架构 ↓</a>
+      </div>
+    </div>
+
+    <div class="hero-film">
+      <div class="hf-top">
+        <span class="hf-title"><i></i>30S LAUNCH FILM · 120 BPM</span>
+        <div class="hf-actions">
+          <span class="tnum">720P HD · 2.6 MB</span>
+          <button class="hf-btn" id="hf-mute" type="button">声音：开</button>
+        </div>
+      </div>
+      <div class="hf-stage">
+        <video id="hero-video" src="assets/sdown-promo-30s.mp4?v=031-v2" poster="assets/sdown-promo-poster.jpg?v=031-v2" playsinline preload="metadata"></video>
+        <button class="hf-play-mask" id="hf-play-mask" type="button" aria-label="播放 30 秒产品宣传片">
+          <span class="hf-play-pill">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="6,4 20,12 6,20"/></svg>
+            播放 30 秒产品宣传片
+          </span>
+          <span class="hf-play-sub">建议开启声音 · 120 BPM 实录音轨</span>
+        </button>
+      </div>
+      <div class="hf-chapters" id="hf-chapters">
+        <button class="hf-chap on" type="button" data-t="0"><span>00:00</span><b>全网无水印宣言</b></button>
+        <button class="hf-chap" type="button" data-t="4"><span>00:04</span><b>1500+ 站 &amp; 视频号无损</b></button>
+        <button class="hf-chap" type="button" data-t="8"><span>00:08</span><b>0.04s 搜台词 &amp; 字幕</b></button>
+        <button class="hf-chap" type="button" data-t="20"><span>00:20</span><b>0 元本机 AI 拉片</b></button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== 二屏：原首屏 Slogan + 3D 滚动合拢爆炸图 ==================== -->
+<section id="hero" aria-label="sdown 3D 架构总览">
   <div class="hero-stick">
     <div class="hero-dots" aria-hidden="true"></div>
     <div class="wrap hero-grid">
       <div class="hero-copy">
         <span class="mono hero-kicker"><i></i>SDOWN FOR MAC · 本地免费开源</span>
-        <h1>把全世界都down下来<small class="hero-sub-slogan">最易用的视频下载工具。</small></h1>
+        <h1><span class="hero-main-line">把全世界都down下来</span><small class="hero-sub-slogan">最易用的视频下载工具。</small></h1>
         <p class="hero-lead">从全网无水印收片到搜台词秒切、直拖压双语字幕、7 位 AI 角色逐帧拉片——把复杂留给底层引擎，把顺手留给你。全套运行在你的 Mac 本地，不上传云端。</p>
         <div class="hero-stage" aria-live="polite">
           <span class="on">01 / 收原片 · 小红书图集实况、微信视频号、抖音、B 站、YouTube</span>
@@ -414,7 +630,7 @@ footer{background:var(--paper);padding:40px 0;border-top:1px solid var(--line);f
           </a>
           <a class="btn ghost" href="deck.html">看 10 页发布会 Deck →</a>
         </div>
-        <p class="hero-meta tnum">v0.3.0 · Apple Silicon 原生 · Developer ID 已签名 · 0 环境配置开箱即用</p>
+        <p class="hero-meta tnum">v0.4.0 · Apple Silicon 原生 · Developer ID 已公证 · 0 环境配置开箱即用</p>
       </div>
       <div class="hero-art" aria-label="sdown 五层本地流水线 3D 架构图">
         <canvas id="pkg3d"></canvas>
@@ -423,7 +639,7 @@ footer{background:var(--paper);padding:40px 0;border-top:1px solid var(--line);f
         <div class="tag3d" id="t2">03 / 台词快切<em>搜一句话 · ±3 秒切好拖剪映</em></div>
         <div class="tag3d" id="t1">02 / 静默听写<em>闲时自动建库 · 存完就能搜</em></div>
         <div class="tag3d" id="t0">01 / 无水印收片<em>小红书 / 视频号 / 抖音 / 1500+ 站</em></div>
-        <div class="tag3d pkg" id="tp">sdown-0.3.0-arm64.dmg · 开箱即用</div>
+        <div class="tag3d pkg" id="tp">sdown-0.4.0-arm64.dmg · 开箱即用</div>
       </div>
     </div>
     <div class="scroll-hint mono" aria-hidden="true"><span>SCROLL</span><b></b></div>
@@ -442,6 +658,13 @@ footer{background:var(--paper);padding:40px 0;border-top:1px solid var(--line);f
       </div>
     </div>
     <div class="sec-body">
+      <figure class="mood-banner reveal">
+        <img src="assets/mood-01-morning-desk.jpg" alt="清晨窗光下的独立创作者桌面，银色 MacBook Pro 运行 sdown 整理视频灵感" loading="lazy">
+        <figcaption class="mood-cap">
+          <div><b>清晨桌面 · 顺手把灵感留下来</b> — 刷到的参考片段、访谈金句和高清原片，安静归档在你的 Mac 本地。</div>
+          <span class="mono" style="color:var(--accent-ink)">LOCAL FIRST · MACOS STUDIO</span>
+        </figcaption>
+      </figure>
       <div class="scene-grid reveal">
         <article class="scene-card">
           <div class="scene-tag"><span>SCENE 01</span><span>自媒体 / 找对标</span></div>
@@ -463,9 +686,9 @@ footer{background:var(--paper);padding:40px 0;border-top:1px solid var(--line);f
         </article>
         <article class="scene-card">
           <div class="scene-tag"><span>SCENE 04</span><span>微信视频号资料备份</span></div>
-          <h3>播一遍就存清晰原片，告别录屏</h3>
-          <p class="scene-pain">痛点：微信视频号刷到超值干货课或神级空镜，收藏容易失效，手机录屏画质糊还有弹窗。</p>
-          <p class="sol">打开「视频号与嗅探」开关，在微信桌面端正常播放一遍，自动解密保存成高清原片；其余所有网页流量原生透传，完全不影响你正常上网。</p>
+          <h3>纯本地无损解密原画，告别录屏</h3>
+          <p class="scene-pain">痛点：微信视频号刷到超值干货课或神级空镜，网页打开只会弹出微信扫码墙，手机录屏画质糊还有弹窗。</p>
+          <p class="sol">内置选择性 HTTPS 捕获代理仅拦截视频号域名、零干扰日常上网与 Clash/Surge；Mac 微信边播边抓，纯 Rust ISAAC-64 算法毫秒级无损解密原画 MP4 直入素材库。</p>
         </article>
         <article class="scene-card">
           <div class="scene-tag"><span>SCENE 05</span><span>播客 / 长视频变图文</span></div>
@@ -499,6 +722,57 @@ footer{background:var(--paper);padding:40px 0;border-top:1px solid var(--line);f
   </div>
 </section>
 
+<!-- ==================== 实机界面画廊（Oil Showcase） ==================== -->
+<section class="blk" id="gallery">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <div class="sec-num">UI</div>
+      <div>
+        <span class="mono">REAL INTERFACE GALLERY · 实机界面画廊</span>
+        <h2>眼见为实，<b>打开就是这样的专业质感。</b></h2>
+        <p class="lede">没有花哨广告和弹窗噪音。以下是 sdown 桌面端真实工作台界面与局部放大解剖，点击任意画面可全屏细看。</p>
+      </div>
+    </div>
+    <div class="sec-body reveal">
+      <div class="oil-stage">
+        <div class="oil-main" id="oil-main" title="点击全屏放大查看">
+          <img id="oil-hero-img" src="assets/showcase-04-workspaces-bento.jpg" alt="sdown 四大核心工作台实机界面总览">
+          <span class="oil-zoom-pill">点击全屏细看 ↗</span>
+        </div>
+        <div class="oil-meta-bar">
+          <div>
+            <h4 id="oil-hero-title">四大核心工作台，各司其职</h4>
+            <p id="oil-hero-desc">素材库、台词快切、双语字幕与 AI 拉片全部独立成页，大屏操作清爽专注。</p>
+          </div>
+          <span class="mono" id="oil-hero-tag" style="color:var(--accent-ink)">01 / 04 · DARK STUDIO BENTO</span>
+        </div>
+        <div class="oil-thumbs" id="oil-thumbs">
+          <button class="oil-thumb on" data-idx="0">
+            <img src="assets/showcase-04-workspaces-bento.jpg" alt="四大核心工作台总览" loading="lazy">
+            <b>四大工作台全景</b>
+            <span>01 · 模块总览</span>
+          </button>
+          <button class="oil-thumb" data-idx="1">
+            <img src="assets/showcase-02-workflow-steps.jpg" alt="从收原片到出成片三步闭环" loading="lazy">
+            <b>三步操作闭环</b>
+            <span>02 · 入库→快切→压片</span>
+          </button>
+          <button class="oil-thumb" data-idx="2">
+            <img src="assets/showcase-03-subtitles-blueprint.jpg" alt="双语字幕所见即所压蓝图解剖" loading="lazy">
+            <b>双语字幕蓝图</b>
+            <span>03 · 所见即所压</span>
+          </button>
+          <button class="oil-thumb" data-idx="3">
+            <img src="assets/showcase-01-studio-callout.jpg" alt="AI 拉片多轨时间轴与 7 大角色局部放大" loading="lazy">
+            <b>AI 拉片细节放大</b>
+            <span>04 · 7 角色 + 抽帧轨</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
 <!-- ==================== 02 无水印收集（交互 Demo 1） ==================== -->
 <section class="blk" id="capture">
   <div class="wrap">
@@ -513,12 +787,12 @@ footer{background:var(--paper);padding:40px 0;border-top:1px solid var(--line);f
       <div class="feat-copy">
         <p class="lead-p">不用手动删掉 App 复制出来的一长串中文废话，也不用装五六个插件。只要把口令或链接粘进 sdown，它自己洗干净、去水印、选最高画质，下完顺手送去后台建台词索引。</p>
         <ul class="feat-list">
-          <li><span class="ix">01</span><div><b>小红书无水印全收</b>：整段口令直接贴，无水印原片、高清图集、甚至每张 Live Photo 实况动态都按标题整整齐齐收好。</div></li>
-          <li><span class="ix">02</span><div><b>微信视频号一键解流</b>：开启捕获后在微信里播一遍，纯本地毫秒级解密原片，停止时自动还原系统网络代理。</div></li>
-          <li><span class="ix">03</span><div><b>只要其中 1 分钟？自动识别时间戳</b>：粘贴带 <code>?t=128</code> 的 YouTube / B 站链接，自动弹出「只切这 60 秒」胶囊，省下大把硬盘。</div></li>
-          <li><span class="ix">04</span><div><b>下完顺手做下一步</b>：点一下 <code>+</code> 挂好自动化流水线，下载结束自动提取双语字幕或压制，去倒杯咖啡回来直接拿成片。</div></li>
+          <li><span class="ix">01</span><div><b>小红书 / 抖音图集与 Apple 实况照片</b>：整段口令直接贴，无水印原片、高清图集与 Live Photo 实况动态自动配对（自动注入 Apple EXIF / QuickTime UUID，<code>.jpg + .mov</code> 拖入苹果「照片」直接动起来）。</div></li>
+          <li><span class="ix">02</span><div><b>微信视频号纯本地无损捕获与解密</b>：选择性 HTTPS 代理仅嗅探视频号域名，兼容 Clash / Surge 上游且退出必还原；纯 Rust ISAAC-64 毫秒级解密前 128 KB 加密头，绝不经过第三方云中转。</div></li>
+          <li><span class="ix">03</span><div><b>「只下一段」区间直下 + <code>?t=</code> 自动识别</b>：长视频支持直接填写起止时间（如 <code>1:23-4:56</code>）按需截取，可选快切或精确帧；切片独立标记，绝不污染整条视频的素材库去重。</div></li>
+          <li><span class="ix">04</span><div><b>B 站 567 修复 + 浏览器安全登录回传</b>：B 站自动启用分块原生传输告别 567 报错；支持一键跳转日常浏览器完成通行密钥 / 钥匙串登录，再由插件安全回传站点 Cookie。</div></li>
         </ul>
-        <div class="feat-quote">小细节：同一个链接不小心再粘一次？sdown 立刻提醒你「素材库里已经存过了」，点一下直接跳过去，不占双份空间。</div>
+        <div class="feat-quote">小细节：同一个链接手滑多贴几次？底层队列自动按链接与切片模式精准去重、绝不堆重复任务；已下过的素材还会直接提示跳转，不占双份空间。</div>
       </div>
 
       <div class="stage-box" id="demo-capture">
@@ -630,10 +904,10 @@ footer{background:var(--paper);padding:40px 0;border-top:1px solid var(--line);f
       <div class="feat-copy">
         <p class="lead-p">做双语字幕最烦两件事：改错两个字又要重跑一遍识别，或者压完发现字太大挡住了人物下巴。在 sdown 的独立双语字幕台，你眼里看到的，就是十几秒后压出来的样子。</p>
         <ul class="feat-list">
-          <li><span class="ix">01</span><div><b>改字即存，绝不重跑识别</b>：随手修正译文错别字、整体微调 <code>±0.2s</code> 时间轴、或一键把超过 24 字的长句智能断行，自动实时落库。</div></li>
-          <li><span class="ix">02</span><div><b>画面上直接上下拖位置</b>：不需要猜像素数值，鼠标按住画面里的双语字幕条直接拖到舒服的高度，导出即 1:1 还原。</div></li>
-          <li><span class="ix">03</span><div><b>4 套耐看的电影配色</b>：经典黑底、胶片明黄、极简白描边、纪录片双色，一键切换，中大英小字号比例早已调顺眼。</div></li>
-          <li><span class="ix">04</span><div><b>Apple 芯片硬件直压</b>：不重新跑语音识别，直接调用 Mac 硬件编码把精修字幕压进 1080p MP4，压完自动归档并关联原片。</div></li>
+          <li><span class="ix">01</span><div><b>离线 Metal 小模型一键拉取 · 4 轨字幕全自动</b>：内置离线 Metal <code>llama-server</code>，可一键拉取 16GB 内存 Mac 流畅运行的无限制翻译小模型（也支持切换云端 API / 本机 ACP），下载即自动生成原声 / 中文 / 英文 / 双语 4 轨字幕。</div></li>
+          <li><span class="ix">02</span><div><b>零重编码无损 MP4 一体封装</b>：不用把散落的 <code>.srt</code> 文件留在文件夹里——一键将多轨双语字幕无损软封装进单一 MP4，QuickTime、IINA 与剪辑软件打开就能自由切换字幕轨。</div></li>
+          <li><span class="ix">03</span><div><b>改字即存，画面直拖定位 + 4 套电影配色</b>：随手改错字 <code>450ms</code> 自动落库且同步刷新台词索引；鼠标按住预览画面直接拖字幕高低，经典黑底、胶片明黄、极简描边、纪录片双色一键切换。</div></li>
+          <li><span class="ix">04</span><div><b>Apple 芯片硬件直压 + 自动匹配中文字体</b>：需要硬字幕时直接调用 VideoToolbox 硬件编码十几秒出 1080p 成片，自动匹配 macOS 中文字体告别方块乱码，且与离线翻译共享内存锁彻底杜绝卡死。</div></li>
         </ul>
       </div>
 
@@ -689,6 +963,19 @@ footer{background:var(--paper);padding:40px 0;border-top:1px solid var(--line);f
         <h2>想拆解一条好片？<b>请一位行家逐帧讲给你听。</b></h2>
       </div>
     </div>
+    <div class="sec-body">
+      <div class="mood-spread reveal">
+        <div class="mood-photo">
+          <img src="assets/mood-02-night-cinema.jpg" alt="深夜书房内戴耳机用 MacBook Pro 沉浸拉片的电影感氛围" loading="lazy">
+        </div>
+        <div class="mood-editorial">
+          <span class="mono" style="color:var(--accent-bright)">NIGHT FLOW · 深夜拉片心流</span>
+          <h3>戴上耳机，把一部好片<b>拆成明天能直接用的镜头语言。</b></h3>
+          <p>不需要一边暂停视频一边手敲笔记。sdown 按镜头抽帧并对齐台词，让你选中的 AI 角色陪你逐帧看光影、拆钩子、提炼金句。</p>
+          <div class="m-foot">7 ROLES · CLICKABLE TIMECODES · MARKDOWN EXPORT</div>
+        </div>
+      </div>
+    </div>
     <div class="sec-body feat-split flip reveal">
       <div class="stage-box" id="demo-studio">
         <div class="stage-top">
@@ -724,145 +1011,314 @@ footer{background:var(--paper);padding:40px 0;border-top:1px solid var(--line);f
   </div>
 </section>
 
-<!-- ==================== 06 技术先进性与数值化实测 ==================== -->
-<section class="blk" id="tech">
+<!-- ==================== 06 最新资讯与深度优化 ==================== -->
+<section class="blk" id="updates">
   <div class="wrap">
     <div class="sec-head reveal">
       <div class="sec-num">06</div>
       <div>
-        <span class="mono">ENGINEERING AUTHORITY · 技术先进性与实测数据</span>
-        <h2>外表极简克制，<b>底层全是硬核原生工程。</b></h2>
-        <p class="lede">拒绝套壳网页和臃肿运行时。sdown 基于 Rust 核心、Apple Silicon 硬件直通与开放协议标准构建，每一项「快和稳」都有可复现的架构依据。</p>
+        <span class="mono">UPDATES &amp; ENGINEERING · 最新资讯与深度优化</span>
+        <h2>每一次迭代，<b>都在把麻烦留在底层代码里。</b></h2>
+        <p class="lede">我们把近期面向全链路稳定性、离线多语字幕、区间直下、AI 自动归类与应用内一键推送的 6 大核心工程优化与版本演进，完整摊开在这里。</p>
       </div>
     </div>
-    <div class="sec-body">
-      <div class="tech-viz reveal" id="tech-viz">
-        <div class="viz-panel">
-          <div class="viz-head">
-            <h3>实测效率对比</h3>
-            <span class="mono" style="color:var(--accent-ink)">SDOWN vs 传统方案</span>
-          </div>
-          <div class="bench-list tnum">
-            <div class="bench-row">
-              <div class="bench-top"><b>后台常驻内存（Rust + Tauri 2 vs Electron）</b><span class="bench-gain">−87% 内存</span></div>
-              <div class="bench-bars">
-                <div class="btrack"><span>sdown</span><div class="rail"><div class="fill sdown" style="--w:13%"></div></div><span class="val">~48 MB</span></div>
-                <div class="btrack"><span>传统套壳</span><div class="rail"><div class="fill legacy" style="--w:100%"></div></div><span class="val muted">380+ MB</span></div>
-              </div>
-            </div>
-            <div class="bench-row">
-              <div class="bench-top"><b>精修双语硬字幕直压（Apple 硬件加速 vs 软编重跑）</b><span class="bench-gain">15× 提速</span></div>
-              <div class="bench-bars">
-                <div class="btrack"><span>sdown</span><div class="rail"><div class="fill sdown" style="--w:8%"></div></div><span class="val">~12 s</span></div>
-                <div class="btrack"><span>传统重跑</span><div class="rail"><div class="fill legacy" style="--w:100%"></div></div><span class="val muted">~180 s</span></div>
-              </div>
-            </div>
-            <div class="bench-row">
-              <div class="bench-top"><b>跨百条视频找一句台词（SQLite FTS5 vs 手动翻找）</b><span class="bench-gain">瞬时命中</span></div>
-              <div class="bench-bars">
-                <div class="btrack"><span>sdown</span><div class="rail"><div class="fill sdown" style="--w:3%"></div></div><span class="val">0.04 s</span></div>
-                <div class="btrack"><span>人工翻盘</span><div class="rail"><div class="fill legacy" style="--w:100%"></div></div><span class="val muted">10+ min</span></div>
-              </div>
-            </div>
-            <div class="bench-row">
-              <div class="bench-top"><b>首次上手环境配置（9 大引擎静态内置 vs 手动安装）</b><span class="bench-gain">零配置</span></div>
-              <div class="bench-bars">
-                <div class="btrack"><span>sdown</span><div class="rail"><div class="fill sdown" style="--w:2%"></div></div><span class="val">0 min</span></div>
-                <div class="btrack"><span>手工配环境</span><div class="rail"><div class="fill legacy" style="--w:100%"></div></div><span class="val muted">30+ min</span></div>
-              </div>
-            </div>
-          </div>
-        </div>
 
-        <div class="viz-panel dark">
-          <div class="viz-head">
-            <h3>系统量化基线</h3>
-            <span class="mono" style="color:var(--accent-bright)">VERIFIED · v0.3.0</span>
-          </div>
-          <div class="tower-grid tnum">
-            <div class="tower-col">
-              <div class="tower-val">1500<small>+</small></div>
-              <div class="tower-rail"><div class="tower-bar hi" style="--h:94%"></div></div>
-              <div class="tower-lbl">全网支持站点与国内原生解流</div>
-            </div>
-            <div class="tower-col">
-              <div class="tower-val">9<small>引擎</small></div>
-              <div class="tower-rail"><div class="tower-bar" style="--h:72%"></div></div>
-              <div class="tower-lbl">签名内置引擎无依赖直跑</div>
-            </div>
-            <div class="tower-col">
-              <div class="tower-val">288<small>通过</small></div>
-              <div class="tower-rail"><div class="tower-bar hi" style="--h:86%"></div></div>
-              <div class="tower-lbl">Rust 核心与桌面回归全绿</div>
-            </div>
-            <div class="tower-col">
-              <div class="tower-val">19<small>MCP</small></div>
-              <div class="tower-rail"><div class="tower-bar" style="--h:64%"></div></div>
-              <div class="tower-lbl">开放协议标准工具接口</div>
-            </div>
-          </div>
-          <div class="pipe-strip">
-            <div class="mono" style="color:var(--accent-bright)">LOCAL PIPELINE TELEMETRY · 全本地链路占比</div>
-            <div class="pipe-segs" aria-hidden="true">
-              <i style="width:28%"></i><i class="w" style="width:22%"></i><i style="width:24%"></i><i class="w" style="width:26%"></i>
-            </div>
-            <div class="pipe-meta tnum">
-              <span>解流 &lt;1s</span>
-              <span>ISAAC-64 解密 &lt;0.05s</span>
-              <span>FTS5 检词 0.04s</span>
-              <span>云端隐私上传 0 B</span>
-            </div>
-          </div>
-        </div>
+    <div class="sec-body">
+      <!-- 1. 6 大核心工程优化矩阵 -->
+      <div class="opt-grid reveal">
+        <article class="opt-card hi">
+          <div class="opt-k"><span>OPT 01 · OFFLINE LLM + MUX</span><span>16GB MAC 调优</span></div>
+          <h3>离线小模型 4 轨双语字幕 + 无损 MP4 一体封装</h3>
+          <p>内置 Apple Silicon Metal <code>llama-server</code>，可一键拉取离线无限制翻译小模型（如 HY-MT1.5 / Qwen2.5），下载任意外语视频全自动出原声 / 中文 / 英文 / 双语 4 轨字幕，并支持零重编码无损软封装成一体 MP4；与 Whisper 共享统一内存互斥锁，彻底根治并发卡死。</p>
+          <div class="opt-tags"><span>Metal llama-server</span><span>4 轨自由切换</span><span>无损封装 MP4</span><span>防 OOM 互斥锁</span></div>
+        </article>
+
+        <article class="opt-card">
+          <div class="opt-k"><span>OPT 02 · SECTION DOWNLOAD</span><span>桌面 / CLI / MCP</span></div>
+          <h3>「只下一段」区间直下，绝不污染整片去重</h3>
+          <p>几小时的长访谈或发布会只需其中 3 分钟？直接在输入框或命令行 <code>--section 1:23-4:56</code> 指定起止时间，支持「快切 / 精确帧」两种模式；切片入库自带独立 <code>clip</code> 标记，不影响日后再下整条完整视频。</p>
+          <div class="opt-tags"><span>--section 区间直下</span><span>快切 / 精确帧</span><span>独立 clip 标记</span></div>
+        </article>
+
+        <article class="opt-card ink">
+          <div class="opt-k"><span>OPT 03 · VPS AUTO-UPDATER</span><span>端到端验签</span></div>
+          <h3>应用内一键更新推送，重启即完成无感升级</h3>
+          <p>接入自建更新源 <code>sdown.sopc.club/updater/latest.json</code> 与 <code>minisign</code> 加密公钥离线验签。后台静默下载，重启替换前自动挂起进行中任务并安全释放离线模型进程，升级完成后自动续传不丢进度。</p>
+          <div class="opt-tags"><span>minisign 公钥验签</span><span>断点挂起续传</span><span>侧栏一键重启</span></div>
+        </article>
+
+        <article class="opt-card">
+          <div class="opt-k"><span>OPT 04 · AI AUTO-ORGANIZE</span><span>3 层模型级联</span></div>
+          <h3>素材库 AI 自动归类，零 API 密钥也能一键整理</h3>
+          <p>按「本机 ACP 智能体 → 云端 / Ollama API → 内置离线 Metal 小模型」自动级联：先生成可视化分类预览（≤8 大主题），支持改名、合并与剔除后再落地，并严格保护你的手动分类与自定义标签不被覆盖。</p>
+          <div class="opt-tags"><span>ACP / API / 离线兜底</span><span>预览确认再应用</span><span>保护手动分类</span></div>
+        </article>
+
+        <article class="opt-card">
+          <div class="opt-k"><span>OPT 05 · LIVE PHOTOS &amp; AUTH</span><span>原生体验打通</span></div>
+          <h3>小红书 / 抖音 Apple 实况照片 &amp; 浏览器登录回传</h3>
+          <p>实况图自动注入 Apple EXIF MakerNote 与 QuickTime UUID（遇 HEIC / WebP 自动回退高清 JPEG），<code>.jpg + .mov</code> 拖入苹果「照片」直接动起来；登录页新增「在浏览器里登录」，复用通行密钥与钥匙串，插件安全回传 Cookie（校验失败自动回滚）。</p>
+          <div class="opt-tags"><span>Apple Live Photos</span><span>HEIC→JPEG 回退</span><span>Passkey 浏览器登录</span></div>
+        </article>
+
+        <article class="opt-card">
+          <div class="opt-k"><span>OPT 06 · RELIABILITY &amp; EXT</span><span>零隐私入侵</span></div>
+          <h3>B 站 567 修复、健壮性三件套 &amp; 插件全面升级</h3>
+          <p>B 站自动分块原生传输彻底告别 HTTP 567；烧录字幕自动匹配系统中文字体告别方块字；aria2 同名安全续传与真实磁盘体积校准；浏览器插件在 8 大视频站原生动作栏融入下载与字幕菜单，X 支持最多 20 图拼接卡片与长文转 Markdown。</p>
+          <div class="opt-tags"><span>B 站 567 修复</span><span>中文字体自动匹配</span><span>8 站原生按钮</span><span>X 20 图 / 转 MD</span></div>
+        </article>
       </div>
 
-      <div class="auth-grid reveal">
-        <article class="auth-card">
-          <span class="mono">RUST CORE + TAURI 2</span>
-          <h4>单进程原生架构，进程树零残留</h4>
-          <p>下载队列、转码调度与 SQLite 统一托管在 Rust 核心层；暂停、取消或退出时自动级联清理整棵子进程树，不留孤儿进程。</p>
-        </article>
-        <article class="auth-card">
-          <span class="mono">APPLE SILICON METAL + VIDEOTOOLBOX</span>
-          <h4>GPU 离线语音 + 硬件直压双加速</h4>
-          <p>静态内置 Metal GPU 加速的 whisper-cli 与 libass + VideoToolbox 硬件管线，Apple 芯片上低功耗静音跑完识别与 1080p 压制。</p>
-        </article>
-        <article class="auth-card">
-          <span class="mono">SQLITE FTS5 TRIGRAM</span>
-          <h4>单文件毫秒级中文全文倒排索引</h4>
-          <p>基于 SQLite FTS5 Trigram 索引，无需外部数据库或中文分词插件；标题、标签与逐句双语字幕统一检索，精修即同步。</p>
-        </article>
-        <article class="auth-card">
-          <span class="mono">PURE RUST ISAAC-64 + SELECTIVE PROXY</span>
-          <h4>零 WASM 视频号解密与安全透传</h4>
-          <p>纯 Rust 实现 ISAAC-64 密码流算法，毫秒级解开前 128 KB 加密头；捕获代理仅拦截视频号双域名，其余流量原生透传。</p>
-        </article>
-        <article class="auth-card">
-          <span class="mono">GPG VERIFIED ENGINE MATRIX</span>
-          <h4>官方公钥验签 + 沙盒自检热更新</h4>
-          <p>内置目录版 yt-dlp、Deno、FFmpeg 9.0、BBDown、N_m3u8DL-RE 与 gallery-dl；自动更新经 GPG 官方公钥与 SHA-256 双重校验。</p>
-        </article>
-        <article class="auth-card">
-          <span class="mono">MCP 2025-06-18 &amp; LOCAL ACP</span>
-          <h4>全面拥抱开放 AI 协议标准</h4>
-          <p>完整实现 Model Context Protocol (JSON-RPC 2.0) 与本机 Agent Client Protocol 三模态网关，无缝融入主流 AI 编程与桌面生态。</p>
-        </article>
+      <!-- 2. 版本演进资讯与工程红线 -->
+      <div class="news-box reveal">
+        <div class="news-bar">
+          <span class="news-bar-title"><i></i>RELEASE DISPATCH · 版本资讯与演进日志 <span id="news-live-date" style="color:var(--accent-ink);margin-left:6px"></span></span>
+          <div class="stage-tabs" id="news-tabs" role="tablist" aria-label="按版本筛选资讯">
+            <button class="stab on" data-ver="all">全部动态</button>
+            <button class="stab" data-ver="v04">v0.4.0 架构跃升</button>
+            <button class="stab" data-ver="v034">v0.3.3–0.3.4 离线字幕与封装</button>
+            <button class="stab" data-ver="v030">v0.3.0–0.3.2 底座与拉片</button>
+          </div>
+        </div>
+        <div class="news-list" id="news-list">
+          <article class="news-row" data-group="v04">
+            <div class="news-ver">
+              <span class="vtag latest">v0.4.0 · LATEST</span>
+              <time class="tnum" id="v040-date">2026-12-02</time>
+              <span class="vkind">双公证正式版</span>
+            </div>
+            <div class="news-body">
+              <h4>吸收上游核心演进 × 自研全链路升级：一键更新、区间直下、实况图与 AI 归类</h4>
+              <p>深度整合 8 项高价值能力并与 sdown 自研离线模型、ACP 网关与无损视频号代理彻底打通；经零包袱代码审查修复 16 项边界隐患，131 个内置 Mach-O 全部通过 Apple 双公证与 0 警告整包体检。</p>
+              <ul class="news-pts">
+                <li><b>应用内一键更新推送</b>：托管于 <code>sdown.sopc.club/updater/latest.json</code>，<code>minisign</code> 公钥验签，更新前挂起任务与离线模型进程、重启无缝续传。</li>
+                <li><b>「只下一段」区间直下 + B 站 567 彻底修复</b>：支持起止时间按需下载（快切 / 精确帧），SQLite 新增 <code>clip</code> 标记；B 站自动切换分块原生传输。</li>
+                <li><b>Apple Live Photos 实况照片 + 浏览器登录回传</b>：自动配对 <code>.jpg + .mov</code> 实况图；支持在 Chrome/Arc 完成通行密钥登录后由插件安全回传 Cookie。</li>
+                <li><b>素材库 AI 自动归类 + 浏览器插件 v0.4.0</b>：三层模型级联（ACP → API → 离线 Metal 小模型）一键归类；8 大视频站原生按钮、X 20 图卡片与长文转 Markdown。</li>
+              </ul>
+            </div>
+          </article>
+
+          <article class="news-row" data-group="v034">
+            <div class="news-ver">
+              <span class="vtag">v0.3.3 – v0.3.4</span>
+              <time class="tnum">2026-11 – 12</time>
+              <span class="vkind">离线字幕与交互精修</span>
+            </div>
+            <div class="news-body">
+              <h4>内置离线 Metal 翻译引擎、4 轨双语无损 MP4 封装与播放器快捷体系</h4>
+              <p>彻底解决外语视频字幕翻译依赖付费 API、外挂 <code>.srt</code> 散落难管理以及高负载下统一内存争抢卡死三大高频痛点。</p>
+              <ul class="news-pts">
+                <li><b>一键拉取离线无限制翻译小模型</b>：内置 Metal <code>llama-server</code>，针对 16GB 统一内存 Apple Silicon Mac 实测调优，支持无限制离线高质量中英互译。</li>
+                <li><b>原声 / 中文 / 英文 / 双语 4 轨字幕 + 无损 MP4 封装</b>：支持零重编码将多轨字幕软封装进单一 MP4，并提供无状态空格播放/暂停、方向键微调与 <code>I/O</code> 快剪快捷键。</li>
+                <li><b>反卡死并发治理</b>：引入 Whisper 听写与离线翻译 Metal 内存互斥锁，避免大文件与本地大模型同时吃满 GPU 引发界面假死。</li>
+              </ul>
+            </div>
+          </article>
+
+          <article class="news-row" data-group="v030">
+            <div class="news-ver">
+              <span class="vtag">v0.3.0 – v0.3.2</span>
+              <time class="tnum">2026-11</time>
+              <span class="vkind">全本地工作台成型</span>
+            </div>
+            <div class="news-body">
+              <h4>从“保存文件”进化为“全本地创作工作台”：台词秒搜、直拖硬压与 7 角色 AI 拉片</h4>
+              <p>完成 sdown 独立品牌架构重构，将下载器、Metal 语音听写、双语字幕精修台与多模态 AI 拉片收束进一台 Mac 的全本地零上传闭环。</p>
+              <ul class="news-pts">
+                <li><b>全平台捕获与纯 Rust 视频号解密</b>：原生支持小红书无水印、抖音图集口令净化，以及选择性 HTTPS 捕获代理 + 纯 Rust ISAAC-64 视频号原画解密。</li>
+                <li><b>SQLite FTS5 0.04s 搜台词 + 16:9 直拖压字幕</b>：闲时静默听写建库、±3s 自动扩边快切与 FCPXML 导出；预览画面直接拖字幕高度并用 VideoToolbox 硬件秒压。</li>
+                <li><b>本机 ACP 三模态网关与 MCP 协议</b>：文本 / 视觉 / 生图三路解耦直连本机已登录 CLI 额度，内置 7 大电影级拉片角色并支持实时拉取全量模型列表。</li>
+              </ul>
+            </div>
+          </article>
+        </div>
+
+        <div class="news-guard">
+          <span class="mono">OUR TWO BOUNDARIES · 两项克制红线</span>
+          <p><b>我们明确拒绝两件事：</b>① 浏览器插件绝不申请 Chrome <code>debugger</code> 高危调试权限，不内置整站克隆/抓包探测，严守用户隐私边界；② 微信视频号坚持纯本地选择性代理 + ISAAC-64 毫秒无损解密，不依赖脆弱的第三方云中转 hack，不上传任何账号或视频数据。</p>
+        </div>
       </div>
     </div>
   </div>
 </section>
 
-<!-- ==================== 07 Mac 顺手细节 ==================== -->
-<section class="blk" id="craft">
+<!-- ==================== 07 功能全景数字化规格 & 5 站视觉化路线 ==================== -->
+<section class="blk" id="tech">
   <div class="wrap">
     <div class="sec-head reveal">
       <div class="sec-num">07</div>
+      <div>
+        <span class="mono">CAPABILITIES IN NUMBERS · 能力全量化与实现路线</span>
+        <h2>把能干多少事，<b>全部换成一眼看懂的数字。</b></h2>
+        <p class="lede">整合了多少顶级开源轮子、能下多少平台、能开多少线程、画质上限多高、一条视频从链接到成片走哪 5 站——全部摊开摆在桌面。</p>
+      </div>
+    </div>
+    <div class="sec-body" id="tech-viz">
+      <!-- 1. 六维功能数字大字盘 -->
+      <div class="spec-bento reveal">
+        <article class="spec-tile ikb">
+          <div class="sp-k"><span>WHEELS INTEGRATED</span><span>零依赖内置</span></div>
+          <div class="spec-big">11<small>大引擎合一</small></div>
+          <h3>10 大行业顶流开源轮子 + 自研 Rust 核心</h3>
+          <p>把原本要逐个折腾命令行的专业工具与离线 Metal 大模型引擎全部静态签名打进一个安装包，自动选最优引擎、官方公钥验签热更新。</p>
+          <div class="sp-tags"><span>yt-dlp</span><span>FFmpeg 9.0</span><span>Deno</span><span>BBDown</span><span>whisper Metal</span><span>llama-server Metal</span></div>
+        </article>
+
+        <article class="spec-tile">
+          <div class="sp-k"><span>PLATFORM COVERAGE</span><span>国内外全打通</span></div>
+          <div class="spec-big">1,500<small>+ 平台</small></div>
+          <h3>全球站点全覆盖 + 4 大国内平台原生特调</h3>
+          <p>YouTube / X / IG / TikTok 通用解析，叠加小红书无水印实况图集、微信视频号解密流、抖音图集、B 站分 P 与杜比原画。</p>
+          <div class="sp-meter">
+            <div class="sp-bar"><div class="sp-fill" style="--w:92%"></div></div>
+            <span class="mono" style="color:var(--text-helper)">1500+ 站点 · 4 大国内特调 · 16 家浏览器插件识别</span>
+          </div>
+        </article>
+
+        <article class="spec-tile ink">
+          <div class="sp-k"><span>SPEED &amp; CONCURRENCY</span><span>满速多开</span></div>
+          <div class="spec-big">16<small>线程并发</small></div>
+          <h3>直链 16 线程 · M3U8 8 路分片 · 手动免排队</h3>
+          <p>多线程断点续传，M3U8 单片失败自动 3 次重试；后台队列多任务并发可控，你亲手发起的下载自动插队直通。</p>
+          <div class="sp-meter">
+            <div class="sp-bar"><div class="sp-fill" style="--w:88%"></div></div>
+            <span class="mono" style="color:rgba(255,255,255,.7)">16x 直链 · 8x 分片 · 3x 自动重试 · 断点续传</span>
+          </div>
+        </article>
+
+        <article class="spec-tile">
+          <div class="sp-k"><span>RESOLUTION &amp; CODEC</span><span>画质天花板</span></div>
+          <div class="spec-big">8K<small>/ 60fps HDR</small></div>
+          <h3>无水印原画直出 · 支持 ProRes 422 与无损音轨</h3>
+          <p>默认抓取无水印最高码率，支持 AV1 / H.265 / H.264 / MOV / ProRes 422 剪辑封装与 FLAC / WAV 无损提取；直播最长可录 180 分钟。</p>
+          <div class="sp-tags"><span>8K / 4K HDR</span><span>ProRes 422</span><span>FLAC 无损</span><span>180 分钟录直播</span></div>
+        </article>
+
+        <article class="spec-tile">
+          <div class="sp-k"><span>SUBTITLES &amp; QUOTES</span><span>本地芯片直通</span></div>
+          <div class="spec-big">0.04<small>秒搜台词</small></div>
+          <h3>±3 秒自动扩边快切 · 15× 硬件直压双语字幕</h3>
+          <p>Apple Metal GPU 闲时静默建库，改错字 450ms 自动回写并刷新全文检索，VideoToolbox 硬件直压 1080p 成片不重跑识别。</p>
+          <div class="sp-meter">
+            <div class="sp-bar"><div class="sp-fill" style="--w:96%"></div></div>
+            <span class="mono" style="color:var(--text-helper)">0.04s 检词 · ±3s 快切 · 4 套电影样式 · 15× 提速</span>
+          </div>
+        </article>
+
+        <article class="spec-tile">
+          <div class="sp-k"><span>AI STUDIO &amp; OPEN PROTOCOL</span><span>开放生态</span></div>
+          <div class="spec-big">7<small>角色 · 22 MCP</small></div>
+          <h3>3 模态独立路由 · 离线小模型兜底 · 开放协议</h3>
+          <p>文本 / 视觉 / 生图三路解耦，直连本机已登录 AI 额度或离线 Metal 小模型；内置 18 条终端命令与 22 项 MCP 标准工具，涵盖下载切片、归类与字幕无损封装。</p>
+          <div class="sp-tags"><span>7 角色可改词</span><span>3 模态 + 离线 LLM</span><span>18 CLI</span><span>22 MCP</span></div>
+        </article>
+      </div>
+
+      <!-- 2. 5 站视觉化全链路实现路线图（可点击查看每一站底层轮子与数字） -->
+      <div class="route-box reveal">
+        <div class="route-head">
+          <div>
+            <span class="mono" style="color:var(--accent-bright);display:block;margin-bottom:8px">IMPLEMENTATION ROUTE · 一条视频从链接到成片的 5 站路线</span>
+            <h3>点任意一站，看清背后怎么跑、用什么轮子、出什么结果</h3>
+          </div>
+          <span class="mono tnum" style="color:rgba(255,255,255,.68)">全程 100% 本地 · 0 字节隐私上传</span>
+        </div>
+        <div class="route-track" id="route-track">
+          <button class="rnode on" data-step="0">
+            <span class="rdot">01</span>
+            <span class="rmetric">&lt; 1 秒净化识别</span>
+            <h4>口令清洗与查重</h4>
+            <p>自动洗掉中文分享废话、识别 ?t= 时间戳并防止重复下载</p>
+          </button>
+          <button class="rnode" data-step="1">
+            <span class="rdot">02</span>
+            <span class="rmetric">16 线程 / 8 路并发</span>
+            <h4>智能选轮高速拉取</h4>
+            <p>按站点自动调度最合适的开源引擎或纯 Rust 视频号解密器</p>
+          </button>
+          <button class="rnode" data-step="2">
+            <span class="rdot">03</span>
+            <span class="rmetric">Metal GPU 闲时静默</span>
+            <h4>自动听写与秒搜台词</h4>
+            <p>队列空闲自动建台词库，0.04 秒搜原句、±3 秒快切出片段</p>
+          </button>
+          <button class="rnode" data-step="3">
+            <span class="rdot">04</span>
+            <span class="rmetric">4 轨离线译 · 无损封装</span>
+            <h4>双语字幕封装或硬件直压</h4>
+            <p>内置离线小模型翻译，零重编码封装一体 MP4 或 15× 硬件硬压</p>
+          </button>
+          <button class="rnode" data-step="4">
+            <span class="rdot">05</span>
+            <span class="rmetric">AI 归类 · 22 MCP 联动</span>
+            <h4>AI 自动归类与逐帧拉片</h4>
+            <p>三层模型自动归类素材库、出跳帧 Markdown 拉片或交给 Agent</p>
+          </button>
+        </div>
+        <div class="route-detail" id="route-detail">
+          <div class="rd-main" id="rd-main"></div>
+          <div class="rd-wheel" id="rd-wheel"></div>
+        </div>
+      </div>
+
+      <!-- 3. 11 大轮子交互矩阵 + 画质规格视觉阶梯 -->
+      <div class="wheels-strip reveal">
+        <div class="w-panel">
+          <h4><span>整合的 11 大核心轮子</span><span class="mono" style="color:var(--accent-ink)">点一个看它负责什么</span></h4>
+          <div class="wheel-pills" id="wheel-pills">
+            <button class="wpill on" data-w="ytdlp">yt-dlp + Deno</button>
+            <button class="wpill" data-w="ffmpeg">FFmpeg 9.0</button>
+            <button class="wpill" data-w="re">N_m3u8DL-RE</button>
+            <button class="wpill" data-w="bbdown">BBDown</button>
+            <button class="wpill" data-w="gallery">gallery-dl</button>
+            <button class="wpill" data-w="aria2">aria2 / 16 线程</button>
+            <button class="wpill" data-w="whisper">whisper-cli Metal</button>
+            <button class="wpill" data-w="llama">llama-server Metal</button>
+            <button class="wpill" data-w="isaac">Rust ISAAC-64</button>
+            <button class="wpill" data-w="fts5">SQLite FTS5</button>
+            <button class="wpill" data-w="acp">ACP / MCP 2.0</button>
+          </div>
+          <div class="wheel-desc" id="wheel-desc"></div>
+        </div>
+
+        <div class="w-panel">
+          <h4><span>画质与专业封装阶梯</span><span class="mono" style="color:var(--accent-ink)">最高 8K 无水印</span></h4>
+          <div class="qual-steps tnum">
+            <div class="qstep"><b>1080p</b><div class="qbar" style="--qh:38%"></div><span>双语硬压标配</span></div>
+            <div class="qstep"><b>2K / 60</b><div class="qbar" style="--qh:58%"></div><span>高帧率流畅</span></div>
+            <div class="qstep"><b>4K HDR</b><div class="qbar" style="--qh:78%"></div><span>B站/YT 原画</span></div>
+            <div class="qstep top"><b>8K + ProRes</b><div class="qbar" style="--qh:100%"></div><span>剪辑级母带</span></div>
+          </div>
+          <div class="mono" style="color:var(--text-helper);margin-top:auto">支持 MP4 / MOV / WebM / ProRes 422 · FLAC / WAV / MP3 · FCPXML v1.9</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== 08 Mac 顺手细节 ==================== -->
+<section class="blk" id="craft">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <div class="sec-num">08</div>
       <div>
         <span class="mono">MACOS CRAFT · 每天都会用到的顺手细节</span>
         <h2>没有花哨噱头，<b>全是让你“哇”一声的省心设计。</b></h2>
       </div>
     </div>
     <div class="sec-body">
+      <div class="mood-spread rev reveal">
+        <div class="mood-editorial light">
+          <span class="mono" style="color:var(--accent-ink)">ANYWHERE · 随时随地轻盈开干</span>
+          <h3>哪怕在咖啡馆或航班上，<b>整套素材库依然随时听候调遣。</b></h3>
+          <p>因为所有视频、台词索引、本地语音听写、离线小模型翻译与硬件压制都留在你的 Mac 里——不靠云端排队、没有网也能搜台词切片段。</p>
+          <div class="m-foot">OFFLINE READY · APPLE SILICON NATIVE · ZERO CLOUD WAIT</div>
+        </div>
+        <div class="mood-photo">
+          <img src="assets/mood-03-cafe-flow.jpg" alt="午后阳光咖啡馆窗边，年轻创作者轻松用 MacBook 整理视频素材" loading="lazy">
+        </div>
+      </div>
       <div class="craft-grid reveal">
         <div class="craft-cell">
           <span class="craft-key">⌘ K</span>
@@ -871,56 +1327,76 @@ footer{background:var(--paper);padding:40px 0;border-top:1px solid var(--line);f
         </div>
         <div class="craft-cell">
           <span class="craft-key">SPACE</span>
-          <h3>空格速览 + I/O 快剪</h3>
-          <p>像在 Mac 访达里一样，选中素材按空格秒播；顺手按 I 定开头、O 定结尾，当场切出片段。</p>
+          <h3>无状态空格秒播 + I/O 快剪</h3>
+          <p>无需先点进播放器，任意视频页按空格直接播放/暂停；顺手按 I 定开头、O 定结尾，当场切出片段。</p>
+        </div>
+        <div class="craft-cell">
+          <span class="craft-key">MP4 MUX</span>
+          <h3>双语字幕无损一体封装</h3>
+          <p>告别文件夹里一堆散落的 .srt 外挂文件，零重编码把原声/中/英/双语软封装进单一 MP4，播放器秒切。</p>
+        </div>
+        <div class="craft-cell">
+          <span class="craft-key">LIVE PHOTO</span>
+          <h3>Apple 实况照片原生配对</h3>
+          <p>小红书、抖音实况图自动写入 Apple MakerNote 与 QuickTime UUID，拖进苹果「照片」直接动起来。</p>
+        </div>
+        <div class="craft-cell">
+          <span class="craft-key">AUTO UPDATE</span>
+          <h3>应用内一键更新推送</h3>
+          <p>自动检测 sdown.sopc.club 新版并通过 minisign 公钥验签，后台静默下好，重启即升级并自动续传未完任务。</p>
+        </div>
+        <div class="craft-cell">
+          <span class="craft-key">BROWSER</span>
+          <h3>在浏览器里安全登录回传</h3>
+          <p>遇通行密钥或密码管理器网站？点一下跳日常浏览器登录，插件自动回传 Cookie，校验失败自动回滚不丢旧态。</p>
+        </div>
+        <div class="craft-cell">
+          <span class="craft-key">AI SORT</span>
+          <h3>素材库 AI 自动归类</h3>
+          <p>用本机 ACP、云端 API 或内置离线小模型先预览后整理，最多 8 个清晰主题分类，严格保留你的手动归类。</p>
         </div>
         <div class="craft-cell">
           <span class="craft-key">DRAG</span>
-          <h3>直接拖进剪映 / FCP</h3>
-          <p>不用「在访达中显示」再找半天。按住素材卡片直接往外一拖，原文件稳稳落进剪辑软件轨道。</p>
-        </div>
-        <div class="craft-cell">
-          <span class="craft-key">MENU BAR</span>
-          <h3>菜单栏安静微岛</h3>
-          <p>主窗口随手关掉，下载和后台建索引仍在顶部菜单栏安静进行，一眼看清网速，不占屏幕。</p>
+          <h3>直接拖进剪映 / FCP &amp; 菜单栏微岛</h3>
+          <p>按住素材卡片直接拖进剪辑轨道；关闭主窗口后下载与台词建库仍在顶部菜单栏安静运行，一眼看清网速。</p>
         </div>
       </div>
     </div>
   </div>
 </section>
 
-<!-- ==================== 08 给 AI 派活 + 可折叠速查表 ==================== -->
+<!-- ==================== 09 给 AI 派活 + 可折叠速查表 ==================== -->
 <section class="blk" id="agent">
   <div class="wrap">
     <div class="sec-head reveal">
-      <div class="sec-num">08</div>
+      <div class="sec-num">09</div>
       <div>
         <span class="mono">FOR AI AGENTS · 进阶彩蛋</span>
         <h2>连界面都懒得点？<b>直接开口让你的 AI 替你干。</b></h2>
-        <p class="lede">sdown 内置完整的命令行与 MCP 服务。把它接进 Claude Code、Codex、Cursor 或 Antigravity 后，你只需要像跟助理说话一样下指令。</p>
+        <p class="lede">sdown 内置完整的命令行与 22 项 MCP 标准工具。把它接进 Claude Code、Codex、Cursor 或 Antigravity 后，你只需要像跟助理说话一样下指令。</p>
       </div>
     </div>
     <div class="sec-body reveal">
       <div class="chat-grid">
         <div class="chat-card">
-          <p class="chat-say">把这条小红书链接无水印存下来，再用爆款操盘手拆一下前 3 秒</p>
-          <div class="chat-do">download → analyze_video(viral-operator)<span>自动去水印入库，并在桌面端同步生成拉片报告</span></div>
+          <p class="chat-say">只下这条 2 小时播客的 12:30 到 16:00，顺手归类到「产品方法论」</p>
+          <div class="chat-do">download(--section) → library_set_category<span>按起止时间精准截取入库并自动打上分类标签</span></div>
         </div>
         <div class="chat-card">
           <p class="chat-say">翻一下我存过的访谈里提到“护城河”的那段，前后多留 3 秒切出来</p>
-          <div class="chat-do">search_cues → trim(±3s)<span>0.1 秒跨库定位原句并直接切出高清 MP4</span></div>
+          <div class="chat-do">search_cues → trim(±3s)<span>0.04 秒跨库定位原句并直接切出高清 MP4</span></div>
         </div>
         <div class="chat-card">
-          <p class="chat-say">把刚下完的英文演讲翻译成双语，用胶片黄字直接硬件压好</p>
-          <div class="chat-do">subtitle(bilingual) → burn_ass<span>精修字幕同步写回库里，硬件直压自动归档</span></div>
+          <p class="chat-say">把刚下完的英文演讲离线翻成双语，直接无损封装成一体 MP4</p>
+          <div class="chat-do">subtitle(bilingual) → embed_subtitles<span>零重编码内嵌中英多轨字幕，也支持 burn_ass 硬件硬压</span></div>
         </div>
       </div>
 
       <details class="tech-drawer">
-        <summary>给极客与开发者：查看完整 18 条 CLI 命令、19 项 MCP 工具与 7 大拉片角色清单</summary>
+        <summary>给极客与开发者：查看完整 18 条 CLI 命令、22 项 MCP 工具与 7 大拉片角色清单</summary>
         <div class="drawer-in">
           <div class="cat-tabs" id="cat-tabs">
-            <button class="stab on" data-cat="mcp">MCP 19 项工具</button>
+            <button class="stab on" data-cat="mcp">MCP 22 项工具</button>
             <button class="stab" data-cat="cli">CLI 18 条命令</button>
             <button class="stab" data-cat="skills">7 大拉片角色 Skill</button>
           </div>
@@ -931,12 +1407,12 @@ footer{background:var(--paper);padding:40px 0;border-top:1px solid var(--line);f
   </div>
 </section>
 
-<!-- ==================== 09 下载与 1 分钟上手 ==================== -->
+<!-- ==================== 10 下载与 1 分钟上手 ==================== -->
 <section id="download" aria-label="下载 sdown">
   <div class="hero-dots" aria-hidden="true"></div>
   <div class="wrap">
     <div class="sec-head reveal" style="margin-bottom:44px">
-      <div class="sec-num" style="color:rgba(255,255,255,.22)">09</div>
+      <div class="sec-num" style="color:rgba(255,255,255,.22)">10</div>
       <div>
         <span class="mono" style="color:rgba(255,255,255,.76)">DOWNLOAD · 免费下载</span>
         <h2 style="color:#fff">装好就能用，<b>不用折腾任何环境。</b></h2>
@@ -945,22 +1421,32 @@ footer{background:var(--paper);padding:40px 0;border-top:1px solid var(--line);f
     <div class="sec-body dl-grid reveal">
       <div class="dl-card">
         <span class="mono" style="color:var(--accent-ink)">MACOS · APPLE SILICON (M1 / M2 / M3 / M4)</span>
-        <h3>sdown 桌面端 <span class="tnum" id="dl-ver">v0.3.0</span></h3>
-        <p>已内置全套下载引擎、FFmpeg 转码、Apple 芯片语音听写引擎与命令行工具。打开安装包拖进「应用程序」即可使用，不需要单独装 Python 或 Homebrew。</p>
+        <h3>sdown 桌面端 <span class="tnum" id="dl-ver">v0.4.0</span></h3>
+        <p>已内置全套下载引擎、FFmpeg 转码、Apple 芯片语音听写、离线 Metal 翻译引擎与命令行工具。打开安装包拖进「应用程序」即可使用，不需要单独装 Python、Ollama 或 Homebrew。</p>
         <div class="dl-meta tnum">
-          <span id="dl-size">165.0 MB</span>
+          <span id="dl-size">183.8 MB</span>
           <span>macOS 13.0+</span>
-          <span>Developer ID 已签名</span>
+          <span>Developer ID 已公证</span>
           <span>AGPL-3.0 开源免费</span>
         </div>
         <div class="btns" style="margin-top:4px">
-          <a class="btn blue" id="dl-btn" href="/downloads/sdown-0.3.0-arm64.dmg">
+          <a class="btn blue" id="dl-btn" href="/downloads/sdown-0.4.0-arm64.dmg">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 19h16"/></svg>
-            下载 sdown-0.3.0-arm64.dmg
+            下载 sdown-0.4.0-arm64.dmg
           </a>
           <a class="btn line" href="/downloads/SHA256SUMS.txt">校验值 SHA256</a>
         </div>
-        <div class="dl-sha tnum" id="dl-sha">SHA-256：664bc96aa2ed5ff668f9468d687cdc89055af120ba29adb8577d4d86a946b4ab</div>
+        <div class="dl-whatsnew">
+          <span class="wn-hd">WHAT'S NEW IN v0.4.0 · 本次重磅更新</span>
+          <ul>
+            <li><b>应用内一键更新推送（VPS 签名直连）</b>：自动检测 <code>sdown.sopc.club</code> 新版并完成 <code>minisign</code> 验签与后台下载，重启前自动挂起进行中任务、重启后无缝续传。</li>
+            <li><b>「只下一段」区间直下 &amp; B 站 567 修复</b>：长视频支持起止时间按需截取（快切 / 精确帧），不污染整片去重；B 站自动分块传输告别 567 报错，压制字幕自动匹配中文字体。</li>
+            <li><b>浏览器登录回传 &amp; Apple 实况照片配对</b>：支持在常用浏览器完成通行密钥 / 钥匙串登录并回传站点 Cookie；小红书 / 抖音实况图自动注入 Apple UUID 生成真 Live Photo（<code>.jpg + .mov</code>）。</li>
+            <li><b>素材库 AI 自动归类（本机 ACP / 离线小模型 / 云端 API）</b>：零付费 API 密钥即可预览并一键归类 ≤8 大主题分类，严格保护用户手动归类与自建分类。</li>
+            <li><b>浏览器插件全面升级</b>：8 大主流视频站点原生动作栏融入下载与直下字幕菜单，X 支持最多 20 图拼接卡片与长文一键转 Markdown（零 <code>debugger</code> 隐私入侵）。</li>
+          </ul>
+        </div>
+        <div class="dl-sha tnum" id="dl-sha">SHA-256：a486f24450df842b360d0be4eca473ce2c0d32f1f633da1fd0b27eb56ef652bc</div>
       </div>
 
       <div class="dl-card dark">
@@ -984,37 +1470,45 @@ footer{background:var(--paper);padding:40px 0;border-top:1px solid var(--line);f
   </div>
 </section>
 
-<!-- ==================== 10 常见问题 ==================== -->
+<!-- ==================== 11 常见问题 ==================== -->
 <section class="blk" id="faq">
   <div class="wrap">
     <div class="sec-head reveal">
-      <div class="sec-num">10</div>
+      <div class="sec-num">11</div>
       <div>
         <span class="mono">FAQ · 常见疑问</span>
-        <h2>上手前你可能想确认的 6 件事</h2>
+        <h2>上手前你可能想确认的 8 件事</h2>
       </div>
     </div>
     <div class="sec-body reveal">
       <div class="faq-list">
         <details class="faq-item" open>
-          <summary>我不是程序员，装这个要配 Python、FFmpeg 或命令行吗？</summary>
-          <p>完全不用。下载引擎、转码工具和 Apple 芯片本地语音引擎都已经打进这一个安装包里，拖进「应用程序」双击就能用；第一次开启离线语音时，在设置里点一下就会自动下载语音模型。</p>
+          <summary>我不是程序员，装这个要配 Python、FFmpeg 或 Ollama 吗？</summary>
+          <p>完全不用。下载引擎、FFmpeg 转码、Apple 芯片本地语音引擎（Whisper Metal）与离线翻译引擎（llama-server Metal）都已经打进这一个安装包里，拖进「应用程序」双击就能用；需要离线语音或翻译模型时，在设置里点一下即可一键拉取。</p>
+        </details>
+        <details class="faq-item">
+          <summary>16GB 内存的 M4 Mac mini 跑得动离线翻译小模型吗？会不会卡死？</summary>
+          <p>可以流畅运行。sdown 针对 16GB 统一内存 Apple Silicon Mac 精选并调优了轻量无限制翻译小模型（如 HY-MT1.5 / Qwen2.5 量化版），并专门设计了 Whisper 语音听写与离线翻译的统一内存互斥锁，避免两个 GPU 大户并发抢内存导致卡顿或假死。</p>
+        </details>
+        <details class="faq-item">
+          <summary>以后发布新版本，要每次来官网重新下载 DMG 吗？</summary>
+          <p>不需要。从 v0.4.0 起，sdown 内置了基于 <code>sdown.sopc.club/updater/latest.json</code> 的应用内一键更新推送（配合 <code>minisign</code> 加密公钥验签）。有新版时会自动在侧栏提醒并后台静默下好，点一下「重新打开」即可完成升级，进行中的下载任务会自动挂起并在新版里无缝续传。</p>
         </details>
         <details class="faq-item">
           <summary>视频、台词和登录账号会上传到你们的服务器吗？</summary>
-          <p>不会。sdown 没有任何云端后端，所有视频文件、台词数据库和设置都只存在你自己的 Mac 硬盘上（应用数据目录）。只有你主动点 AI 拉片或字幕翻译时，才会按你配置的路由发给你指定的模型。</p>
+          <p>不会。sdown 没有任何云端后端，所有视频文件、台词数据库和设置都只存在你自己的 Mac 硬盘上；浏览器插件也严格不申请 Chrome <code>debugger</code> 权限。只有你主动选用云端 API 模型做拉片或翻译时，才会向你指定的模型接口发送请求。</p>
         </details>
         <details class="faq-item">
-          <summary>没单独买大模型 API Key，也能用 AI 拉片吗？</summary>
-          <p>可以。如果你电脑里平时就在用 Codex、Claude Code 或 Antigravity，打开「设置 › 字幕与 AI」直接勾选本机直连，就能复用已登录的额度；当然也完全支持接入你自己的 OpenAI 兼容或本地局域网模型。</p>
+          <summary>没单独买大模型 API Key，也能用 AI 自动归类和拉片吗？</summary>
+          <p>可以。AI 自动归类与字幕翻译支持三层自动级联：优先直连你电脑上已登录的 Codex、Claude Code、Antigravity 等本机 ACP 工具，也可直接回落到内置离线 Metal 小模型零成本运行；接入云端 API 或 Ollama 同样支持一键实时拉取模型列表。</p>
         </details>
         <details class="faq-item">
-          <summary>开启「微信视频号捕获」会影响我正常刷网页或代理软件吗？</summary>
-          <p>不会。内置捕获代理只会精准拦截视频号的两个域名，其余所有网页和软件流量原样透传；而且开启前会自动备份你原来的网络代理设置，点停止或退出软件时无条件还原。</p>
+          <summary>下载微信视频号、B 站、小红书要每次重新登录吗？会影响正常上网吗？</summary>
+          <p>不会反复掉登，也不会干扰日常上网。微信视频号采用纯本地选择性 HTTPS 捕获代理（仅拦截视频号域名，兼容 Clash/Surge 且退出必还原）+ 纯 Rust ISAAC-64 毫秒无损解密；B 站、小红书、YouTube 支持「在浏览器里登录」复用通行密钥与钥匙串，Cookie 安全保存在 macOS 原生独立容器中且临期自动保活。</p>
         </details>
         <details class="faq-item">
-          <summary>改了双语字幕的几个错别字，压制硬字幕还要重新等识别吗？</summary>
-          <p>不需要。改完字 0.45 秒自动存进本地台词库（同时更新搜词索引）；点压制时直接拿你精修好的字幕与画面拖拽高度，调用 Mac 硬件加速十几秒直压出片。</p>
+          <summary>不想要散落的外挂 .srt 字幕文件，可以直接封装进 MP4 吗？</summary>
+          <p>可以。sdown 同时提供两种成品输出：点击「无损封装 MP4」可在 1 秒内零重编码把原声 / 中文 / 英文 / 双语多轨字幕软封装进单一 MP4（画质零损失、播放器随时切轨）；需要社交平台直接显示硬字幕时，也可以在 16:9 画面上拖好高度，用 Apple 硬件加速十几秒直压出片。</p>
         </details>
         <details class="faq-item">
           <summary>完全免费吗？和 Captae 是什么关系？</summary>
@@ -1041,17 +1535,13 @@ footer{background:var(--paper);padding:40px 0;border-top:1px solid var(--line);f
 </section>
 </main>
 
-<footer>
-  <div class="wrap foot-row">
-    <div>sdown v0.3.0 · 基于 <a href="https://github.com/sol1560/Captae" target="_blank" rel="noopener">Captae</a> 二次开发（AGPL-3.0-or-later）· 仅用于保存你有权备份的个人内容</div>
-    <div class="foot-links">
-      <a href="https://github.com/kieranpatel191/sdown" target="_blank" rel="noopener">GitHub</a>
-      <a href="deck.html">演示版 Deck</a>
-      <a href="/release.json">release.json</a>
-      <a href="/downloads/SHA256SUMS.txt">SHA256SUMS</a>
-    </div>
+<div class="lightbox" id="oil-lightbox" role="dialog" aria-modal="true" aria-label="全屏查看产品界面">
+  <img id="lb-img" src="" alt="">
+  <div class="lightbox-bar">
+    <span id="lb-cap"></span>
+    <button class="lightbox-close" id="lb-close" type="button">ESC 关闭</button>
   </div>
-</footer>
+</div>
 
 <script>
 (() => {
@@ -1059,7 +1549,7 @@ footer{background:var(--paper);padding:40px 0;border-top:1px solid var(--line);f
   const bar = document.getElementById('bar');
   const hero = document.getElementById('hero');
   const onScrollBar = () => {
-    const past = window.scrollY > (hero.offsetHeight - 100);
+    const past = hero.getBoundingClientRect().bottom <= 64;
     bar.classList.toggle('on-light', past);
     bar.classList.toggle('on-dark', !past);
   };
@@ -1070,166 +1560,252 @@ footer{background:var(--paper);padding:40px 0;border-top:1px solid var(--line);f
     entries.forEach(e => {
       if (e.isIntersecting) {
         e.target.classList.add('in');
-        if (e.target.id === 'tech-viz') e.target.classList.add('viz-in');
+        const tv = document.getElementById('tech-viz');
+        if (tv && (e.target === tv || tv.contains(e.target))) tv.classList.add('viz-in');
         io.unobserve(e.target);
       }
     });
-  }, { threshold: 0.12 });
+  }, { threshold: 0.1 });
   document.querySelectorAll('.reveal').forEach(el => io.observe(el));
 
-  /* 2. 首屏 3D 滚动合拢爆炸图 + 鼠标轻视差 */
-  const cv = document.getElementById('pkg3d');
-  const ctx = cv.getContext('2d');
-  const stageSpans = [...document.querySelectorAll('.hero-stage span')];
-  const tags = [0,1,2,3,4].map(i => document.getElementById('t' + i));
-  const pkgTag = document.getElementById('tp');
-  let progress = 0, targetP = 0, mx = 0, my = 0, tmx = 0, tmy = 0, tick = 0;
+  /* 1.5 首屏 30 秒宣传片交互控制（章节跳转 + 播放遮罩 + 静音切换） */
+  const heroVideo = document.getElementById('hero-video');
+  const playMask = document.getElementById('hf-play-mask');
+  const muteBtn = document.getElementById('hf-mute');
+  const chapBtns = [...document.querySelectorAll('#hf-chapters .hf-chap')];
 
-  const updateHeroScroll = () => {
-    const r = hero.getBoundingClientRect();
-    const span = Math.max(1, hero.offsetHeight - window.innerHeight);
-    targetP = Math.max(0, Math.min(1, -r.top / span));
+  const syncMuteLabel = () => {
+    if (!muteBtn || !heroVideo) return;
+    muteBtn.textContent = heroVideo.muted ? '声音：关' : '声音：开';
   };
-  window.addEventListener('scroll', updateHeroScroll, { passive: true });
-  hero.addEventListener('pointermove', e => {
-    const r = hero.getBoundingClientRect();
-    tmx = ((e.clientX - r.left) / r.width - 0.5) * 2;
-    tmy = ((e.clientY - r.top) / r.height - 0.5) * 2;
-  });
-  hero.addEventListener('pointerleave', () => { tmx = 0; tmy = 0; });
-
-  const resizeCv = () => {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const w = cv.clientWidth || 560, h = cv.clientHeight || 560;
-    cv.width = w * dpr; cv.height = h * dpr;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const syncChapters = () => {
+    if (!heroVideo) return;
+    const t = heroVideo.currentTime || 0;
+    let activeIdx = 0;
+    chapBtns.forEach((b, i) => { if (t >= +b.dataset.t - 0.15) activeIdx = i; });
+    chapBtns.forEach((b, i) => b.classList.toggle('on', i === activeIdx));
   };
-  window.addEventListener('resize', resizeCv);
-  resizeCv(); updateHeroScroll();
-
-  const drawIsoPlate = (cx, cy, rx, ry, thickness, fillTop, stroke, accentLine) => {
-    ctx.beginPath();
-    ctx.moveTo(cx, cy - ry);
-    ctx.lineTo(cx + rx, cy);
-    ctx.lineTo(cx, cy + ry);
-    ctx.lineTo(cx - rx, cy);
-    ctx.closePath();
-    ctx.fillStyle = fillTop;
-    ctx.fill();
-    ctx.strokeStyle = stroke;
-    ctx.lineWidth = 1.2;
-    ctx.stroke();
-
-    // 侧厚度
-    ctx.beginPath();
-    ctx.moveTo(cx - rx, cy);
-    ctx.lineTo(cx, cy + ry);
-    ctx.lineTo(cx, cy + ry + thickness);
-    ctx.lineTo(cx - rx, cy + thickness);
-    ctx.closePath();
-    ctx.fillStyle = 'rgba(255,255,255,0.08)';
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.moveTo(cx + rx, cy);
-    ctx.lineTo(cx, cy + ry);
-    ctx.lineTo(cx, cy + ry + thickness);
-    ctx.lineTo(cx + rx, cy + thickness);
-    ctx.closePath();
-    ctx.fillStyle = 'rgba(10,10,10,0.22)';
-    ctx.fill();
-    ctx.stroke();
-
-    if (accentLine) {
-      ctx.beginPath();
-      ctx.moveTo(cx - rx * 0.55, cy - ry * 0.1);
-      ctx.lineTo(cx + rx * 0.1, cy - ry * 0.55);
-      ctx.strokeStyle = 'rgba(255,255,255,0.55)';
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
+  if (heroVideo && playMask) {
+    playMask.addEventListener('click', () => {
+      heroVideo.muted = false;
+      heroVideo.controls = true;
+      syncMuteLabel();
+      heroVideo.play().catch(() => {});
+    });
+    heroVideo.addEventListener('play', () => {
+      heroVideo.controls = true;
+      playMask.classList.add('hide');
+    });
+    heroVideo.addEventListener('ended', () => {
+      heroVideo.controls = false;
+      playMask.classList.remove('hide');
+    });
+    heroVideo.addEventListener('timeupdate', syncChapters);
+    heroVideo.addEventListener('volumechange', syncMuteLabel);
+    if (muteBtn) {
+      muteBtn.addEventListener('click', () => {
+        heroVideo.muted = !heroVideo.muted;
+        syncMuteLabel();
+      });
     }
-  };
+    chapBtns.forEach(btn => btn.addEventListener('click', () => {
+      heroVideo.currentTime = +btn.dataset.t;
+      heroVideo.muted = false;
+      heroVideo.controls = true;
+      syncMuteLabel();
+      heroVideo.play().catch(() => {});
+      syncChapters();
+    }));
+    syncMuteLabel();
+  }
 
-  let lastStage = 0;
-  const render3d = () => {
-    tick += 0.016;
-    progress += (targetP - progress) * 0.1;
-    mx += (tmx - mx) * 0.08;
-    my += (tmy - my) * 0.08;
+  /* 2. 二屏 3D 滚动合拢爆炸图 + 鼠标轻视差（完整保留） */
+  const cv = document.getElementById('pkg3d');
+  if (cv) {
+    const ctx = cv.getContext('2d');
+    const stageSpans = [...document.querySelectorAll('.hero-stage span')];
+    const tags = [0,1,2,3,4].map(i => document.getElementById('t' + i));
+    const pkgTag = document.getElementById('tp');
+    let progress = 0, targetP = 0, mx = 0, my = 0, tmx = 0, tmy = 0, tick = 0;
 
-    const w = cv.clientWidth || 560, h = cv.clientHeight || 560;
-    ctx.clearRect(0, 0, w, h);
+    const updateHeroScroll = () => {
+      const r = hero.getBoundingClientRect();
+      const span = Math.max(1, hero.offsetHeight - window.innerHeight);
+      targetP = Math.max(0, Math.min(1, -r.top / span));
+    };
+    window.addEventListener('scroll', updateHeroScroll, { passive: true });
+    hero.addEventListener('pointermove', e => {
+      const r = hero.getBoundingClientRect();
+      tmx = ((e.clientX - r.left) / r.width - 0.5) * 2;
+      tmy = ((e.clientY - r.top) / r.height - 0.5) * 2;
+    });
+    hero.addEventListener('pointerleave', () => { tmx = 0; tmy = 0; });
 
-    const easeP = 1 - Math.pow(1 - progress, 3);
-    const cx = w * 0.43 + mx * 14;
-    const baseY = h * 0.54 + my * 10;
-    const rx = Math.min(w * 0.27, 170);
-    const ry = rx * 0.44;
-    const spread = (1 - easeP) * Math.min(h * 0.125, 76) + 12;
+    const resizeCv = () => {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = cv.clientWidth || 560, h = cv.clientHeight || 560;
+      cv.width = w * dpr; cv.height = h * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    window.addEventListener('resize', resizeCv);
+    resizeCv(); updateHeroScroll();
 
-    // 中心纵轴虚线
-    ctx.save();
-    ctx.setLineDash([3, 5]);
-    ctx.strokeStyle = 'rgba(255,255,255,0.24)';
-    ctx.beginPath();
-    ctx.moveTo(cx, baseY - spread * 2.5 - 30);
-    ctx.lineTo(cx, baseY + spread * 2.5 + 30);
-    ctx.stroke();
-    ctx.restore();
+    const drawIsoPlate = (cx, cy, rx, ry, thickness, fillTop, stroke, accentLine) => {
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - ry);
+      ctx.lineTo(cx + rx, cy);
+      ctx.lineTo(cx, cy + ry);
+      ctx.lineTo(cx - rx, cy);
+      ctx.closePath();
+      ctx.fillStyle = fillTop;
+      ctx.fill();
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
 
-    // 5 层从下往上画
-    const styles = [
-      ['rgba(255,255,255,0.10)', 'rgba(255,255,255,0.45)'],
-      ['rgba(255,255,255,0.14)', 'rgba(255,255,255,0.55)'],
-      ['rgba(255,255,255,0.18)', 'rgba(255,255,255,0.68)'],
-      ['rgba(255,255,255,0.23)', 'rgba(255,255,255,0.82)'],
-      ['rgba(255,255,255,0.92)', '#ffffff']
-    ];
-    for (let i = 0; i < 5; i++) {
-      const floatY = Math.sin(tick * 1.4 + i * 0.7) * (1 - easeP) * 3.5;
-      const ly = baseY + (2 - i) * spread + floatY;
-      drawIsoPlate(cx, ly, rx, ry, 10, styles[i][0], styles[i][1], i < 4);
-      // 顶层画极简 sdown 符号
-      if (i === 4) {
-        ctx.fillStyle = '#002FA7';
-        ctx.font = '600 13px "JetBrains Mono", monospace';
-        ctx.textAlign = 'center';
-        ctx.fillText('SDOWN · LOCAL STUDIO', cx, ly + 4);
+      ctx.beginPath();
+      ctx.moveTo(cx - rx, cy);
+      ctx.lineTo(cx, cy + ry);
+      ctx.lineTo(cx, cy + ry + thickness);
+      ctx.lineTo(cx - rx, cy + thickness);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(255,255,255,0.08)';
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(cx + rx, cy);
+      ctx.lineTo(cx, cy + ry);
+      ctx.lineTo(cx, cy + ry + thickness);
+      ctx.lineTo(cx + rx, cy + thickness);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(10,10,10,0.22)';
+      ctx.fill();
+      ctx.stroke();
+
+      if (accentLine) {
+        ctx.beginPath();
+        ctx.moveTo(cx - rx * 0.55, cy - ry * 0.1);
+        ctx.lineTo(cx + rx * 0.1, cy - ry * 0.55);
+        ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
       }
-      // 定位右侧说明标签
-      const tag = tags[i];
-      if (tag) {
-        const tx = cx + rx + 26;
-        const ty = ly - 16;
-        const alpha = Math.max(0, 1 - easeP * 1.45);
-        tag.style.transform = `translate3d(${tx}px, ${ty}px, 0)`;
-        tag.style.opacity = (w > 440 ? alpha : 0).toFixed(3);
-        if (alpha > 0.05 && w > 440) {
-          ctx.beginPath();
-          ctx.moveTo(cx + rx + 4, ly);
-          ctx.lineTo(tx - 6, ly);
-          ctx.strokeStyle = `rgba(255,255,255,${(alpha * 0.5).toFixed(2)})`;
-          ctx.lineWidth = 1;
-          ctx.stroke();
+    };
+
+    let lastStage = 0;
+    const render3d = () => {
+      tick += 0.016;
+      progress += (targetP - progress) * 0.1;
+      mx += (tmx - mx) * 0.08;
+      my += (tmy - my) * 0.08;
+
+      const w = cv.clientWidth || 560, h = cv.clientHeight || 560;
+      ctx.clearRect(0, 0, w, h);
+
+      const easeP = 1 - Math.pow(1 - progress, 3);
+      const cx = w * 0.43 + mx * 14;
+      const baseY = h * 0.54 + my * 10;
+      const rx = Math.min(w * 0.27, 170);
+      const ry = rx * 0.44;
+      const spread = (1 - easeP) * Math.min(h * 0.125, 76) + 12;
+
+      ctx.save();
+      ctx.setLineDash([3, 5]);
+      ctx.strokeStyle = 'rgba(255,255,255,0.24)';
+      ctx.beginPath();
+      ctx.moveTo(cx, baseY - spread * 2.5 - 30);
+      ctx.lineTo(cx, baseY + spread * 2.5 + 30);
+      ctx.stroke();
+      ctx.restore();
+
+      const styles = [
+        ['rgba(255,255,255,0.10)', 'rgba(255,255,255,0.45)'],
+        ['rgba(255,255,255,0.14)', 'rgba(255,255,255,0.55)'],
+        ['rgba(255,255,255,0.18)', 'rgba(255,255,255,0.68)'],
+        ['rgba(255,255,255,0.23)', 'rgba(255,255,255,0.82)'],
+        ['rgba(255,255,255,0.92)', '#ffffff']
+      ];
+      for (let i = 0; i < 5; i++) {
+        const floatY = Math.sin(tick * 1.4 + i * 0.7) * (1 - easeP) * 3.5;
+        const ly = baseY + (2 - i) * spread + floatY;
+        drawIsoPlate(cx, ly, rx, ry, 10, styles[i][0], styles[i][1], i < 4);
+        if (i === 4) {
+          ctx.fillStyle = '#002FA7';
+          ctx.font = '600 13px "JetBrains Mono", monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText('SDOWN · LOCAL STUDIO', cx, ly + 4);
+        }
+        const tag = tags[i];
+        if (tag) {
+          const tx = cx + rx + 26;
+          const ty = ly - 16;
+          const alpha = Math.max(0, 1 - easeP * 1.45);
+          tag.style.transform = `translate3d(${tx}px, ${ty}px, 0)`;
+          tag.style.opacity = (w > 440 ? alpha : 0).toFixed(3);
+          if (alpha > 0.05 && w > 440) {
+            ctx.beginPath();
+            ctx.moveTo(cx + rx + 4, ly);
+            ctx.lineTo(tx - 6, ly);
+            ctx.strokeStyle = `rgba(255,255,255,${(alpha * 0.5).toFixed(2)})`;
+            ctx.lineWidth = 1;
+            ctx.stroke();
+          }
         }
       }
-    }
-    if (pkgTag) {
-      const pAlpha = Math.max(0, (easeP - 0.55) / 0.45);
-      pkgTag.style.transform = `translate3d(${cx - 125}px, ${baseY + ry + 58}px, 0)`;
-      pkgTag.style.opacity = pAlpha.toFixed(3);
-    }
+      if (pkgTag) {
+        const pAlpha = Math.max(0, (easeP - 0.55) / 0.45);
+        pkgTag.style.transform = `translate3d(${cx - 125}px, ${baseY + ry + 58}px, 0)`;
+        pkgTag.style.opacity = pAlpha.toFixed(3);
+      }
 
-    // 同步左侧动态文案条
-    const autoIdx = progress < 0.05 ? Math.floor(tick / 3.2) % stageSpans.length : Math.min(stageSpans.length - 1, Math.floor(progress * stageSpans.length));
-    if (autoIdx !== lastStage) {
-      stageSpans.forEach((s, idx) => s.classList.toggle('on', idx === autoIdx));
-      lastStage = autoIdx;
-    }
+      const autoIdx = progress < 0.05 ? Math.floor(tick / 3.2) % stageSpans.length : Math.min(stageSpans.length - 1, Math.floor(progress * stageSpans.length));
+      if (autoIdx !== lastStage) {
+        stageSpans.forEach((s, idx) => s.classList.toggle('on', idx === autoIdx));
+        lastStage = autoIdx;
+      }
+      requestAnimationFrame(render3d);
+    };
     requestAnimationFrame(render3d);
+  }
+
+  /* 2.5 Oil Showcase 实机画廊切换 + 全屏灯箱 */
+  const oilItems = [
+    { src: 'assets/showcase-04-workspaces-bento.jpg', title: '四大核心工作台，各司其职', desc: '素材库、台词快切、双语字幕与 AI 拉片全部独立成页，大屏操作清爽专注。', tag: '01 / 04 · DARK STUDIO BENTO' },
+    { src: 'assets/showcase-02-workflow-steps.jpg', title: '从收原片到出成片，三步闭环', desc: '全网高清入库 → 搜台词秒切 ±3s → 双语字幕硬件直压，无需来回切软件。', tag: '02 / 04 · WORKFLOW STEPS' },
+    { src: 'assets/showcase-03-subtitles-blueprint.jpg', title: '双语字幕，所见即所压', desc: '450ms 自动同步本地台词库、16:9 实时电影预览与 Apple VideoToolbox 硬件直压解剖。', tag: '03 / 04 · BLUEPRINT CALLOUT' },
+    { src: 'assets/showcase-01-studio-callout.jpg', title: '7 位 AI 角色，逐帧拉片', desc: '2.5× 局部放大细节：多轨镜头抽帧时间轴与 7 大内置拉片角色及提示词工坊。', tag: '04 / 04 · STUDIO CALLOUT' }
+  ];
+  let oilIdx = 0;
+  const oilImg = document.getElementById('oil-hero-img');
+  const setOil = i => {
+    oilIdx = i;
+    const it = oilItems[i];
+    oilImg.style.opacity = '0.35';
+    setTimeout(() => {
+      oilImg.src = it.src;
+      oilImg.alt = it.title;
+      document.getElementById('oil-hero-title').textContent = it.title;
+      document.getElementById('oil-hero-desc').textContent = it.desc;
+      document.getElementById('oil-hero-tag').textContent = it.tag;
+      oilImg.style.opacity = '1';
+    }, 120);
+    document.querySelectorAll('#oil-thumbs .oil-thumb').forEach(b => b.classList.toggle('on', +b.dataset.idx === i));
   };
-  requestAnimationFrame(render3d);
+  document.querySelectorAll('#oil-thumbs .oil-thumb').forEach(b => b.addEventListener('click', () => setOil(+b.dataset.idx)));
+  const lb = document.getElementById('oil-lightbox');
+  const openLb = () => {
+    const it = oilItems[oilIdx];
+    document.getElementById('lb-img').src = it.src;
+    document.getElementById('lb-img').alt = it.title;
+    document.getElementById('lb-cap').textContent = it.title + ' — ' + it.desc;
+    lb.classList.add('open');
+  };
+  const closeLb = () => lb.classList.remove('open');
+  document.getElementById('oil-main').addEventListener('click', openLb);
+  document.getElementById('lb-close').addEventListener('click', closeLb);
+  lb.addEventListener('click', e => { if (e.target === lb) closeLb(); });
+  window.addEventListener('keydown', e => { if (e.key === 'Escape' && lb.classList.contains('open')) closeLb(); });
 
   /* 3. Demo 1：口令净化演示 */
   const capData = {
@@ -1243,13 +1819,13 @@ footer{background:var(--paper);padding:40px 0;border-top:1px solid var(--line);f
       size: '42.6 MB'
     },
     wx: {
-      raw: `<span class="noise">[微信桌面端播放流捕获] </span><span class="url-hit">channels.weixin.qq.com/stream/enc_128kb</span><span class="noise"> · 仅拦截视频号域名，其余网页原生透传</span>`,
-      badge: '自动解密原片',
-      fmt: '1080P · 60FPS',
+      raw: `<span class="noise">Mac 微信电脑版播放视频号时自动触发选择性捕获 </span><span class="url-hit">finder.video.qq.com · 128KB 加密头</span><span class="noise"> · 仅拦截视频号域名，零干扰上网</span>`,
+      badge: '纯本地毫秒解密',
+      fmt: 'HD MP4 · 无水印',
       title: '独立创作者如何用一套素材库跑通日更工作流',
-      chips: [['纯本地毫秒解密', true], ['告别录屏压缩', false], ['退出自动恢复代理', false]],
-      stat: '前 128KB 加密头已解密 · 无损入库完成',
-      size: '118.4 MB'
+      chips: [['选择性 HTTPS 代理', true], ['纯 Rust ISAAC-64', true], ['零云端中转', false]],
+      stat: '已本地无损解密原画 MP4 · 自动归档入库',
+      size: '52.8 MB'
     },
     yt: {
       raw: `<span class="noise">推荐看这 1 分钟讲得太透了：</span><span class="url-hit">https://youtu.be/dQw4w9WgXcQ?t=128</span><span class="noise"> （原视频 48 分钟）</span>`,
@@ -1464,12 +2040,57 @@ footer{background:var(--paper);padding:40px 0;border-top:1px solid var(--line);f
   document.querySelectorAll('#role-tabs .role-btn').forEach(b => b.addEventListener('click', () => renderRole(b.dataset.role)));
   renderRole('viral');
 
+  /* 6.2 资讯与版本日志筛选交互 */
+  const newsTabs = document.querySelectorAll('#news-tabs .stab');
+  const newsRows = document.querySelectorAll('#news-list .news-row');
+  newsTabs.forEach(btn => btn.addEventListener('click', () => {
+    const v = btn.dataset.ver;
+    newsTabs.forEach(b => b.classList.toggle('on', b === btn));
+    newsRows.forEach(row => { row.hidden = v !== 'all' && row.dataset.group !== v; });
+  }));
+
+  /* 6.5 5 站视觉化实现路线 + 11 大轮子交互矩阵 */
+  const routeSteps = [
+    { main: '<b>第 1 站 · 智能入口清洗与区间直下</b>：不管粘贴小红书/抖音乱码口令、带 <code>?t=128</code> 的长视频，还是直接填起止区间 <code>1:23-4:56</code>，1 秒净链去重；遇通行密钥站点支持一键跳浏览器登录安全回传 Cookie。', wheel: 'ENGINE: detect.rs + --section + WKHTTPCookieStore' },
+    { main: '<b>第 2 站 · 11 轮协同满速拉取</b>：直链 <b>16 线程</b>安全续传，B 站自动分块原生传输防 HTTP 567；小红书/抖音实况图自动注入 Apple Live Photo UUID，微信视频号用纯 Rust ISAAC-64 毫秒无损解密。', wheel: 'ENGINE: yt-dlp / BBDown / N_m3u8DL-RE / aria2 / live_photo / ISAAC-64' },
+    { main: '<b>第 3 站 · 闲时静默建台词库</b>：队列空闲自动调用 Apple Silicon Metal GPU 跑完离线听写并写入 SQLite FTS5，随时 <b>0.04 秒</b>跨全库搜台词、自动 <b>±3 秒</b>切出片段；与离线翻译共享内存互斥锁防卡死。', wheel: 'ENGINE: whisper-cli (Metal GPU) + SQLite FTS5' },
+    { main: '<b>第 4 站 · 离线 4 轨翻译 + 无损 MP4 封装 / 硬件直压</b>：内置离线 Metal <code>llama-server</code> 产出原声 / 中 / 英 / 双语 4 轨字幕，支持零重编码软封装一体 MP4，或画面直拖高度走 VideoToolbox <b>15×</b> 硬件硬压。', wheel: 'ENGINE: llama-server (Metal) + FFmpeg 9.0 + libass + VideoToolbox' },
+    { main: '<b>第 5 站 · AI 自动归类、拉片与 Agent 联动</b>：三层模型级联一键整理素材库，7 位角色抽帧出跳帧 Markdown 拉片与 3×4 接触表，同步开放 <b>18 CLI + 22 MCP</b> 并支持 VPS 签名一键更新。', wheel: 'ENGINE: ACP 3-Modality + 7 Role Skills + 22 MCP + Minisign Updater' }
+  ];
+  const setRoute = idx => {
+    document.querySelectorAll('#route-track .rnode').forEach(n => n.classList.toggle('on', +n.dataset.step === idx));
+    document.getElementById('rd-main').innerHTML = routeSteps[idx].main;
+    document.getElementById('rd-wheel').textContent = routeSteps[idx].wheel;
+  };
+  document.querySelectorAll('#route-track .rnode').forEach(n => n.addEventListener('click', () => setRoute(+n.dataset.step)));
+  setRoute(0);
+
+  const wheelInfo = {
+    ytdlp: '<b>yt-dlp 目录版 + Deno JS 运行时</b>：覆盖全球 1,500+ 视频站点；B 站自动启用 8MB 分块原生传输告别 HTTP 567，内置 Deno 解 YouTube 验证，官方 GPG 公钥验签热更新。',
+    ffmpeg: '<b>FFmpeg 9.0（内置 libass）+ ffprobe</b>：零重编码无损 MP4 多轨字幕封装、ProRes 422 剪辑转码、FLAC 无损提取，以及自动匹配中文字体的 Apple VideoToolbox 硬件直压。',
+    re: '<b>N_m3u8DL-RE 高速流媒体引擎</b>：专治 DASH / HLS 加密流与直播流，支持多线程分片拉取、自动合并音视频轨与最长 180 分钟定时录播。',
+    bbdown: '<b>BBDown 哔哩哔哩专用引擎</b>：原生支持 B 站 8K / 4K HDR、杜比全景声、分 P 批量选集与高码率无水印封装，异常自动无缝回退 yt-dlp。',
+    gallery: '<b>gallery-dl + 原生 Apple Live Photo 配对引擎</b>：批量收割小红书/抖音无水印原图与实况动态，自动注入 Apple EXIF MakerNote 与 QuickTime UUID（遇 HEIC/WebP 自动回退高质量 JPEG）。',
+    aria2: '<b>aria2 / Rust 原生 16 线程引擎</b>：直链资源最高 16 线程满速并发下载，仅在本人 .aria2 控制文件匹配时原地安全续传，避免并发同名覆写并按真实磁盘体积校准进度。',
+    whisper: '<b>whisper-cli（Apple Silicon Metal GPU 静态版）</b>：零 Python 环境依赖，直接吃满 Mac 芯片 GPU 做离线语音听写与闲时台词建库，并与 llama-server 共享统一内存锁彻底防卡死。',
+    llama: '<b>llama-server（Apple Silicon Metal 离线推理引擎）</b>：内置无外部依赖的本地小模型服务，支持一键拉取 16GB Mac 流畅运行的无限制翻译小模型，驱动全自动 4 轨双语字幕与零密钥 AI 归类。',
+    isaac: '<b>纯 Rust ISAAC-64 + 选择性 HTTPS 捕获代理</b>：仅拦截微信视频号域名、零干扰日常上网与 Clash/Surge 且退出必还原；零 WASM 毫秒级解密前 128 KB 加密头，100% 本地无损原画直出。',
+    fts5: '<b>SQLite FTS5 Trigram 全文检索引擎</b>：单文件零服务，0.04 秒跨百条视频定位任意台词时间戳，并支持零损迁移的分类表与 clip 切片独立标记。',
+    acp: '<b>本机 ACP 三模态网关 + 22 项 MCP + VPS 一键更新</b>：一键拉取全量模型列表，对外开放 22 项 MCP 工具与 18 条 CLI，并通过 minisign 加密验签支持应用内一键更新推送。'
+  };
+  const setWheel = k => {
+    document.querySelectorAll('#wheel-pills .wpill').forEach(b => b.classList.toggle('on', b.dataset.w === k));
+    document.getElementById('wheel-desc').innerHTML = wheelInfo[k];
+  };
+  document.querySelectorAll('#wheel-pills .wpill').forEach(b => b.addEventListener('click', () => setWheel(b.dataset.w)));
+  setWheel('ytdlp');
+
   /* 7. 可折叠技术速查表 */
   const catalogs = {
     mcp: [
-      ['获取与剪辑', 'download / import_media / convert / trim / concat', '下载 1500+ 站点、原地导入本地文件、转码（含 ProRes）、精准裁剪与无损拼接'],
-      ['素材与标签', 'library_query / library_add_tag', '按标题、站点、标签、字幕全文检索本地素材并自动打标归档'],
-      ['台词与硬压', 'search_cues / get_cues / save_cues / subtitle / burn_ass', '秒搜台词时间点、读写双语时间轴、本机听写翻译与 Apple 硬件 ASS 直压'],
+      ['获取与切片', 'download (--section) / import_media / convert / trim / concat', '下载 1500+ 站点或按起止时间只下一段、原地导入、转码（含 ProRes）、精准裁剪与无损拼接'],
+      ['素材与归类', 'library_query / library_categories / library_set_category / library_add_tag', '按标题、分类、站点、标签、字幕全文检索素材，列出/设置主题分类并自动打标归档'],
+      ['台词与封装', 'search_cues / get_cues / save_cues / subtitle / embed_subtitles / burn_ass', '秒搜台词时间点、读写 4 轨双语时间轴、离线翻译、零重编码 MP4 无损封装与硬件硬压'],
       ['拉片与生图', 'skills_list / analyze_video / generate_image / acp_status', '列出角色技能、多角色拉片/高光切片、生成分镜图与查看本机 AI 路由'],
       ['预设与打包', 'preset_list / preset_run / share_video', '执行一键工作流预设，或将视频整理成「时间戳文字稿 + 关键帧」发给 AI']
     ],
@@ -1521,6 +2142,13 @@ footer{background:var(--paper);padding:40px 0;border-top:1px solid var(--line);f
       a.lastChild.textContent = ' 下载 ' + (rel.fileName || 'sdown.dmg');
     }
     if (rel.sha256) document.getElementById('dl-sha').textContent = 'SHA-256：' + rel.sha256;
+    if (rel.publishedAt) {
+      const d = String(rel.publishedAt).slice(0, 10);
+      const el = document.getElementById('v040-date');
+      if (el) el.textContent = d;
+      const live = document.getElementById('news-live-date');
+      if (live) live.textContent = '· 线上同步 v' + (rel.version || '0.4.0') + ' (' + d + ')';
+    }
   }).catch(() => {});
 })();
 </script>

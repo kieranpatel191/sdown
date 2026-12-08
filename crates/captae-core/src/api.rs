@@ -242,9 +242,38 @@ async fn probe(State(s): State<AppState>, h: HeaderMap, Json(b): Json<ProbeBody>
     let mut headers = b.headers;
     let mut cookies = b.cookies;
     cookies.extend(crate::login::take_cookie_header(&mut headers, &b.url));
-    let dir = crate::login::auth_dir(&s.core.paths);
-    let p = crate::probe::probe_ext(&s.core.toolbox(), &s.core.http(), &b.url, &headers, cookies, b.user_agent, dir).await.map_err(|e| ApiError(e).into_response())?;
-    Ok(Json(serde_json::to_value(p).unwrap()))
+    let p = s.core.probe_url(&b.url, &headers, cookies, b.user_agent).await.map_err(|e| ApiError(e).into_response())?;
+    let mut v = serde_json::to_value(p).unwrap();
+    if !v["subs"].is_null() {
+        let st = s.core.settings();
+        let has_api = !st.llm_base_url.trim().is_empty() && !st.llm_model.trim().is_empty();
+        let has_local = crate::local_llm::binary_available(&s.core.toolbox())
+            && crate::local_llm::pick_installed_model(&s.core.paths.data, &st.local_llm_model).is_some();
+        let routes = crate::acp_gateway::load_routes(&s.core.paths.data);
+        let has_acp = routes.text_route.mode == "acp"
+            && crate::acp_gateway::list_agents(&s.core.paths.data).iter().any(|a| a.id == routes.text_route.agent && a.installed);
+        if has_api || has_local || has_acp {
+            v["canTranslate"] = json!(true);
+        }
+    }
+    Ok(Json(v))
+}
+
+async fn subs(State(s): State<AppState>, h: HeaderMap, Json(o): Json<crate::subtitle::UrlSubs>) -> Result<Json<Value>, StatusCode> {
+    authed(&s, &h)?;
+    let core = s.core.clone();
+    let title = o.title.clone().filter(|t| !t.trim().is_empty()).unwrap_or_else(|| o.url.clone());
+    let asset = core.lib.find_by_url(&o.url, true).ok().flatten().filter(|a| a.kind == "video").map(|a| a.id);
+    let id = core.new_task_id();
+    tokio::spawn(async move {
+        let c2 = core.clone();
+        let _ = core
+            .run_task_as(id, "subs", title, asset, |rep| async move {
+                crate::subtitle::from_url(&c2, o, |p, note| rep.progress(p.min(0.99), note, None)).await
+            })
+            .await;
+    });
+    Ok(Json(json!({"task": id})))
 }
 
 #[derive(Deserialize, Default)]
@@ -255,14 +284,40 @@ struct HelloBody {
     browser: Option<String>,
     /// 宿主看父进程认出来的浏览器（native_host::browsers 的 id）
     detected: Option<String>,
+    /// 插件声明的能力（如 `login`）
+    caps: Option<Vec<String>>,
 }
 
 /// 插件打招呼（每分钟一次），桌面端据此显示「插件已连上 · Arc」。浏览器用宿主认出来的，认不出时用插件自己报的
 async fn hello(State(s): State<AppState>, h: HeaderMap, Json(b): Json<HelloBody>) -> Result<Json<Value>, StatusCode> {
     authed(&s, &h)?;
     let browser = b.detected.filter(|d| !d.is_empty()).or(b.browser);
-    s.core.note_extension(b.version, browser);
+    s.core.note_extension(b.version, browser, b.caps.unwrap_or_default());
     Ok(Json(json!({"ok": true})))
+}
+
+#[derive(Deserialize)]
+struct LoginBeginBody {
+    token: String,
+}
+
+async fn login_begin(State(s): State<AppState>, h: HeaderMap, Json(b): Json<LoginBeginBody>) -> Result<Json<Value>, Response> {
+    authed(&s, &h).map_err(IntoResponse::into_response)?;
+    let hand = crate::login::handoff().ok_or_else(|| ApiError(crate::login::handoff_gone()).into_response())?;
+    hand.begin(b.token).await.map(Json).map_err(|e| ApiError(e).into_response())
+}
+
+#[derive(Deserialize)]
+struct LoginCookiesBody {
+    token: String,
+    #[serde(default)]
+    cookies: Vec<crate::login::BrowserCookie>,
+}
+
+async fn login_cookies(State(s): State<AppState>, h: HeaderMap, Json(b): Json<LoginCookiesBody>) -> Result<Json<Value>, Response> {
+    authed(&s, &h).map_err(IntoResponse::into_response)?;
+    let hand = crate::login::handoff().ok_or_else(|| ApiError(crate::login::handoff_gone()).into_response())?;
+    hand.cookies(b.token, b.cookies).await.map(Json).map_err(|e| ApiError(e).into_response())
 }
 
 async fn task(State(s): State<AppState>, h: HeaderMap, AxPath(id): AxPath<u64>) -> Result<Json<Value>, StatusCode> {
@@ -294,6 +349,7 @@ pub async fn serve(core: Core, on_focus: OnFocus) -> Result<ControlInfo> {
         .route("/v1/jobs/{id}/action", post(job_action))
         .route("/v1/sniffed", post(sniffed))
         .route("/v1/share", post(share))
+        .route("/v1/subs", post(subs))
         .route("/v1/tasks/{id}", get(task))
         .route("/v1/tasks/{id}/cancel", post(task_cancel))
         .route("/v1/tasks/{id}/copy", post(task_copy))
@@ -301,6 +357,8 @@ pub async fn serve(core: Core, on_focus: OnFocus) -> Result<ControlInfo> {
         .route("/v1/probe", post(probe))
         .route("/v1/hello", post(hello))
         .route("/v1/focus", post(focus))
+        .route("/v1/login/begin", post(login_begin))
+        .route("/v1/login/cookies", post(login_cookies))
         .with_state(st);
     tokio::spawn(async move {
         let _ = axum::serve(listener, app).await;
@@ -394,6 +452,9 @@ impl Client {
     pub async fn share(&self, v: Value) -> Result<Value> {
         self.post("/v1/share", &v).await
     }
+    pub async fn subs(&self, v: Value) -> Result<Value> {
+        self.post("/v1/subs", &v).await
+    }
     pub async fn jobs(&self) -> Result<Value> {
         self.get("/v1/jobs").await
     }
@@ -418,9 +479,15 @@ impl Client {
     pub async fn probe(&self, url: &str, headers: &std::collections::BTreeMap<String, String>, cookies: &[crate::login::Cookie], user_agent: Option<&str>) -> Result<Value> {
         self.post("/v1/probe", &json!({"url": url, "headers": headers, "cookies": cookies, "user_agent": user_agent})).await
     }
-    /// `browser` 是插件自己报的，`detected` 是宿主认出来的（认不出是 None）
-    pub async fn hello(&self, version: Option<&str>, browser: Option<&str>, detected: Option<&str>) -> Result<Value> {
-        self.post("/v1/hello", &json!({"version": version, "browser": browser, "detected": detected})).await
+    /// `browser` 是插件自己报的，`detected` 是宿主认出来的（认不出是 None），`caps` 是插件声明支持的能力
+    pub async fn hello(&self, version: Option<&str>, browser: Option<&str>, detected: Option<&str>, caps: &Value) -> Result<Value> {
+        self.post("/v1/hello", &json!({"version": version, "browser": browser, "detected": detected, "caps": caps})).await
+    }
+    pub async fn login_begin(&self, token: &str) -> Result<Value> {
+        self.post("/v1/login/begin", &json!({"token": token})).await
+    }
+    pub async fn login_cookies(&self, token: &str, cookies: &Value) -> Result<Value> {
+        self.post("/v1/login/cookies", &json!({"token": token, "cookies": cookies})).await
     }
 }
 
@@ -465,11 +532,12 @@ mod tests {
         c.focus(&FocusTarget { page: Some("downloads".into()), job: Some(12), ..Default::default() }).await.unwrap();
         assert_eq!(seen.lock().unwrap()[1].href().as_deref(), Some("/downloads?t=12"));
         // 浏览器：宿主认出来的为准，认不出（空的、没给）时用插件自己报的
-        c.hello(Some("0.2.0"), Some("chrome"), Some("arc")).await.unwrap();
-        assert!(core.extension_status().connected);
+        c.hello(Some("0.2.0"), Some("chrome"), Some("arc"), &Value::Null).await.unwrap();
+        assert!(core.extension_status().connected && !core.extension_status().can_login());
         assert_eq!(core.extension_status().browser.as_deref(), Some("arc"));
-        c.hello(Some("0.2.0"), Some("chrome"), None).await.unwrap();
+        c.hello(Some("0.4.0"), Some("chrome"), None, &json!(["login"])).await.unwrap();
         assert_eq!(core.extension_status().browser.as_deref(), Some("chrome"));
+        assert!(core.extension_status().can_login());
         c.post("/v1/hello", &json!({"version": "0.2.0", "browser": "edge", "detected": ""})).await.unwrap();
         assert_eq!(core.extension_status().browser.as_deref(), Some("edge"));
         let r = c.check(&crate::native_host::CheckReq { urls: vec!["https://nope.test/a.mp4".into()], page_url: None }).await.unwrap();

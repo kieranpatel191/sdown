@@ -1,7 +1,7 @@
-/* 跑在网页自己的环境里（MAIN world）：
- * 1. 监听「复制链接」按钮（navigator.clipboard.writeText / execCommand('copy')）
- * 2. 猫抓式轻量化深度媒体嗅探：监听 fetch / XHR 动态生成的 .m3u8 / .mpd / .mp4 流与 MSE MediaSource，
- *    通过 window.postMessage 上报给 content.js，不修改页面行为、不碰商业 DRM。 */
+/* 跑在网页自己的环境里（MAIN world），只做一件事：
+ * 网站的「复制链接」按钮大多用 navigator.clipboard.writeText 或 document.execCommand('copy')，
+ * 不一定触发能读到内容的 copy 事件。这里包一层，把复制的文字转告 content.js（它再判断是不是视频链接）。
+ * 原来的行为完全不变，也不读剪贴板。 */
 (() => {
   if (window.__captaeHook) return;
   window.__captaeHook = true;
@@ -9,19 +9,6 @@
     try {
       if (typeof text === 'string' && text.length < 2048 && /^\s*https?:\/\//.test(text)) window.postMessage({ __captae: 'copy', text: text.trim() }, '*');
     } catch { /* 不影响网页 */ }
-  };
-  const seen = new Set();
-  const tellStream = (url, mime) => {
-    try {
-      const abs = new URL(String(url || ''), location.href).href;
-      if (!/^https?:\/\//.test(abs)) return;
-      const low = abs.toLowerCase();
-      const m = String(mime || '').toLowerCase();
-      const hit = low.includes('.m3u8') || low.includes('.mpd') || m.includes('mpegurl') || m.includes('dash+xml') || /\.(mp4|webm|flv)(\?|#|$)/.test(low);
-      if (!hit || seen.has(abs)) return;
-      seen.add(abs);
-      window.postMessage({ __captae: 'sniff', url: abs, mime: m }, '*');
-    } catch {}
   };
   const cb = navigator.clipboard;
   if (cb && cb.writeText) {
@@ -40,23 +27,5 @@
       } catch { /* 不影响网页 */ }
     }
     return exec.apply(this, arguments);
-  };
-  const origFetch = window.fetch;
-  if (typeof origFetch === 'function') {
-    window.fetch = function (input) {
-      const u = typeof input === 'string' ? input : (input && input.url) || '';
-      if (u) tellStream(u, '');
-      return origFetch.apply(this, arguments).then(r => {
-        try {
-          if (r && r.headers) tellStream(r.url || u, r.headers.get('content-type') || '');
-        } catch {}
-        return r;
-      });
-    };
-  }
-  const origOpen = XMLHttpRequest.prototype.open;
-  XMLHttpRequest.prototype.open = function (_m, u) {
-    if (u) tellStream(u, '');
-    return origOpen.apply(this, arguments);
   };
 })();

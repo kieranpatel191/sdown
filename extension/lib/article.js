@@ -6,7 +6,8 @@ const abs = (u, base) => { try { return new URL(u, base).href; } catch { return 
 /** 这个网页是哪一种文章：'wechat' | 'x' | null（不是我们认识的那两种） */
 export function articleKind(loc = location) {
   if (/(^|\.)mp\.weixin\.qq\.com$/.test(loc.hostname) && /^\/s/.test(loc.pathname)) return 'wechat';
-  if (/(^|\.)(x|twitter)\.com$/.test(loc.hostname) && /\/article\/\d+/.test(loc.pathname)) return 'x';
+  // X 长文有两种打开方式：单独的文章页（/用户名/article/编号），和带着文章的帖子页（/用户名/status/编号，文章嵌在帖子里）
+  if (/(^|\.)(x|twitter)\.com$/.test(loc.hostname) && (/\/article\/\d+/.test(loc.pathname) || (typeof document !== 'undefined' && document.querySelector('.x-article-body')))) return 'x';
   return null;
 }
 
@@ -24,18 +25,30 @@ export function readArticle(doc = document, loc = location) {
   }
   if (kind === 'x') {
     const root = doc.querySelector('.x-article-body');
-    const h1 = doc.querySelector('main h1') || doc.querySelector('h1');
-    if (!root || !h1) return null;
+    if (!root) return null;
+    // 标题：从正文往上找，第一个包着有字的 h1 的那一层里的 h1（页面上还有 X 自己的空 h1）
+    let h1 = null;
+    for (let e = root.parentElement; e && e !== doc.body && !h1; e = e.parentElement) h1 = [...e.querySelectorAll('h1')].find(x => txt(x));
+    if (!h1) return null;
     // 标题上面那张大图是封面；标题下面一行是 @作者 · 时间
     let box = h1.parentElement;
     const cover = box?.querySelector('img')?.src || '';
     // 作者：网址里的用户名最可靠（标题下那一行的 @用户名 和「2分钟」挨着，文字连在一起分不开）
     const handle = (box?.querySelector('span[class*="middot"] span')?.textContent || '').trim();
-    const t = box?.querySelector('time')?.getAttribute('datetime') || '';
-    const user = (loc.pathname.match(/^\/(\w{1,15})\/article\//) || [])[1];
-    return { kind, title: txt(h1), author: user ? '@' + user : /^@\w{1,15}$/.test(handle) ? handle : '', date: t ? t.slice(0, 10) : '', url: loc.href.split('?')[0], cover: bigImage(cover), root };
+    // 帖子页上时间在帖子头上（文章那一栏外面）
+    const t = (box?.querySelector('time') || root.closest('article')?.querySelector('time'))?.getAttribute('datetime') || '';
+    const user = (loc.pathname.match(/^\/(\w{1,15})\/(?:article|status)\//) || [])[1];
+    return { kind, title: txt(h1), author: user ? '@' + user : /^@\w{1,15}$/.test(handle) ? handle : '', date: t ? t.slice(0, 10) : snowflakeDate(loc.pathname), url: loc.href.split('?')[0], cover: bigImage(cover), root };
   }
   return readGeneric(doc, loc);
+}
+
+/** 网页上没有 <time>（帖子页里的长文就没有）时，从网址里的帖子或文章编号算日期：X 的编号是雪花编号，高位是从 2010-11-04 起的毫秒数 */
+function snowflakeDate(path) {
+  const id = (path.match(/\/(?:status|article)\/(\d{15,})/) || [])[1];
+  if (!id) return '';
+  const ms = Number(BigInt(id) >> 22n) + 1288834974657;
+  return new Date(ms).toISOString().slice(0, 10);
 }
 
 function canonical(doc, loc) {

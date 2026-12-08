@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>sdown · 在浏览器里登录</title>
+    <style>
+      :root { color-scheme: light dark; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        font: 14px/1.6 -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
+        background: #f5f5f7;
+        color: #1d1d1f;
+      }
+      @media (prefers-color-scheme: dark) {
+        body { background: #141416; color: #f5f5f7; }
+        .card { background: #1e1e22; border-color: rgba(255, 255, 255, 0.1); }
+        .sub { color: #a1a1aa; }
+      }
+      .card {
+        max-width: 400px;
+        width: calc(100% - 32px);
+        padding: 28px 24px;
+        border-radius: 16px;
+        background: #ffffff;
+        border: 1px solid rgba(0, 0, 0, 0.08);
+        text-align: center;
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.08);
+      }
+      .title { font-size: 16px; font-weight: 600; margin: 0 0 8px; }
+      .sub { font-size: 13px; color: #6e6e73; margin: 0; }
+      .err { color: #e5484d; margin-top: 10px; font-size: 13px; }
+      .spin {
+        width: 22px; height: 22px; margin: 0 auto 14px;
+        border: 2.5px solid rgba(128, 128, 128, 0.25);
+        border-top-color: #0a84ff;
+        border-radius: 50%;
+        animation: r 0.7s linear infinite;
+      }
+      @keyframes r { to { transform: rotate(360deg); } }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <div id="spin" class="spin"></div>
+      <h1 id="title" class="title">正在打开登录页面…</h1>
+      <p id="sub" class="sub">登录完成后，sdown 插件会自动将站点登录状态安全回传给本机 sdown。</p>
+      <p id="err" class="err" hidden></p>
+    </div>
+    <script src="./login.js"></script>
+  </body>
+</html>

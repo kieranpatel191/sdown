@@ -15,6 +15,7 @@ import {
   Download04Icon,
   PlusSignIcon,
   Search01Icon,
+  SparklesIcon,
   Tag01Icon,
 } from "@hugeicons/core-free-icons";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
@@ -52,10 +53,12 @@ import { Icon, SiteIcon } from "@/parts";
 import { Topbar } from "@/shell/Topbar";
 import { moveToTrash, openFile, removeFromLibrary, tagMany, TRASH, trash, useOps } from "./library/act";
 import { BatchBar, transcribeMany } from "./library/Batch";
+import { fileRest } from "./library/categories";
 import { fetchAsset, knownAsset, remember, useHidden, useLibrary } from "./library/data";
 import { Detail } from "./library/Detail";
 import { GridSkeleton, Tile, type GridDensity } from "./library/Grid";
 import { assetMenu, type Tool } from "./library/menu";
+import { OrganizeDialog, type OrganizeMode } from "./library/Organize";
 import {
   anyFilter,
   DAYS,
@@ -125,6 +128,9 @@ export function Library() {
   const [transcribingAll, setTranscribingAll] = useState(false);
   const [transcribeProg, setTranscribeProg] = useState<{ cur: number; total: number; title: string } | null>(null);
   const [importing, setImporting] = useState(false);
+  const categories = useApp((s) => s.categories);
+  const uncategorized = useApp((s) => s.uncategorized);
+  const [orgMode, setOrgMode] = useState<OrganizeMode | null>(null);
 
   const setZoom = useCallback((next: number | ((z: number) => number)) => {
     setZoomState((prev) => {
@@ -869,6 +875,17 @@ export function Library() {
               </svg>
             </button>
           </div>
+          <Tooltip content="用 AI 自动按主题归类素材（支持本机 ACP / 离线小模型 / 云端 API）">
+            <Button
+              variant="secondary"
+              size="sm"
+              className="cp-pill"
+              icon={<Icon icon={SparklesIcon} size={13.5} />}
+              onClick={() => setOrgMode(categories.length ? "manage" : "organize")}
+            >
+              {categories.length ? "分类" : "AI 归类"}
+            </Button>
+          </Tooltip>
           <Tooltip content="导入本地视频、音频或图片到素材库">
             <Button
               variant="secondary"
@@ -1080,6 +1097,50 @@ export function Library() {
           data-batch={selecting || draggingIds.length > 0 || undefined}
         >
           {topbar}
+          {categories.length > 0 && (
+            <div className="lib-catbar" role="region" aria-label="素材分类筛选">
+              <button
+                type="button"
+                className="lib-catpill"
+                aria-pressed={filters.categoryId == null}
+                onClick={() => setF({ categoryId: null })}
+              >
+                全部 <span className="n">{all}</span>
+              </button>
+              {categories.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  className="lib-catpill"
+                  aria-pressed={filters.categoryId === c.id}
+                  title={c.desc || c.name}
+                  onClick={() => setF({ categoryId: filters.categoryId === c.id ? null : c.id })}
+                >
+                  {c.name} <span className="n">{c.count}</span>
+                </button>
+              ))}
+              {uncategorized > 0 && (
+                <button
+                  type="button"
+                  className="lib-catpill"
+                  aria-pressed={filters.categoryId === 0}
+                  onClick={() => setF({ categoryId: filters.categoryId === 0 ? null : 0 })}
+                >
+                  未分类 <span className="n">{uncategorized}</span>
+                </button>
+              )}
+              <span className="lib-catbar-end">
+                {uncategorized > 0 && (
+                  <Button variant="ghost" size="sm" onClick={() => void fileRest()}>
+                    归类未分类
+                  </Button>
+                )}
+                <Button variant="ghost" size="sm" onClick={() => setOrgMode("organize")}>
+                  AI 整理
+                </Button>
+              </span>
+            </div>
+          )}
           {grid}
           {showUntranscribedBar && (
             <div className="lib-untranscribed" role="status" aria-live="polite">
@@ -1254,6 +1315,12 @@ export function Library() {
           {tjOne && <span className="lib-dlg-path">{home(tjOne.path)}</span>}
         </p>
       </AlertDialog>
+      <OrganizeDialog
+        open={orgMode != null}
+        mode={orgMode ?? "organize"}
+        onClose={() => setOrgMode(null)}
+        onMode={(m) => setOrgMode(m)}
+      />
     </main>
   );
 }

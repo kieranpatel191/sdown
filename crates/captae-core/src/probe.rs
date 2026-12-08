@@ -19,14 +19,15 @@ use crate::model::{Entry, PlaylistRef};
 use crate::tools::Toolbox;
 use crate::tr;
 use anyhow::{anyhow, Result};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-#[derive(Debug, Clone, Serialize, Default, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+#[serde(default)]
 pub struct Quality {
     /// 1080p
     pub label: String,
@@ -41,7 +42,8 @@ pub struct Quality {
     pub separate_audio: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
 pub struct ProbeInfo {
     /// page / hls / file
     pub kind: String,
@@ -68,6 +70,9 @@ pub struct ProbeInfo {
     /// 直播（`record_live` 时才会读到）
     #[serde(rename = "isLive", skip_serializing_if = "std::ops::Not::not")]
     pub is_live: bool,
+    /// 网站上可直接下载的字幕列表（供浏览器插件下拉菜单直接单下字幕）
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub subs: Vec<crate::subtitle::Track>,
 }
 
 type Cache = Mutex<HashMap<String, (Instant, ProbeInfo)>>;
@@ -86,6 +91,11 @@ fn remember(url: &str, v: &ProbeInfo) {
         c.clear();
     }
     c.insert(url.to_string(), (Instant::now(), v.clone()));
+}
+
+/// 清空探测缓存（登录状态或元宝 Cookie 变更后调用，避免旧结果滞留）。
+pub fn clear_cache() {
+    CACHE.lock().unwrap().clear();
 }
 
 pub async fn probe(tools: &Toolbox, http: &reqwest::Client, url: &str, headers: &BTreeMap<String, String>) -> Result<ProbeInfo> {
@@ -108,9 +118,12 @@ pub async fn probe_ext(tools: &Toolbox, http: &reqwest::Client, url: &str, heade
     }
 }
 
-async fn probe_with(tools: &Toolbox, http: &reqwest::Client, url: &str, headers: &BTreeMap<String, String>, auth: &Auth) -> Result<ProbeInfo> {
+pub async fn probe_with(tools: &Toolbox, http: &reqwest::Client, url: &str, headers: &BTreeMap<String, String>, auth: &Auth) -> Result<ProbeInfo> {
     // 跳转包装、B 站语言前缀、Dropbox 分享页、Commons 文件页先理顺（detect::canonical）
     let url = &crate::detect::canonical(url);
+    if let Some(f) = crate::errors::account_page_failure(url) {
+        return Err(anyhow::Error::new(f));
+    }
     // 带了 cookies 的结果另外缓存（登录以后能看到的清晰度可能更多）
     let key = if auth.is_empty() { url.to_string() } else { format!("{url}#login") };
     if let Some(v) = cached(&key) {
@@ -147,7 +160,14 @@ async fn ytdlp(tools: &Toolbox, http: &reqwest::Client, url: &str, headers: &BTr
         Probed::Video { raw, playlist, .. } => ProbeInfo { playlist, ..from_ytdlp(&raw) },
         Probed::List { title, entries } => ProbeInfo { kind: "page".into(), title, thumbnail: entries.iter().find_map(|e| e.thumb.clone()), choose: true, entries, ..Default::default() },
         Probed::Gallery(g) => ProbeInfo { kind: "gallery".into(), title: Some(g.title), thumbnail: g.thumb, ..Default::default() },
-        Probed::DirectEncrypted { title, thumb, duration, .. } => ProbeInfo { kind: "video".into(), title: Some(title), thumbnail: thumb, duration, ..Default::default() },
+        Probed::DirectEncrypted { title, thumb, duration, .. } => ProbeInfo {
+            kind: "video".into(),
+            title: Some(title),
+            thumbnail: thumb,
+            duration,
+            site: Some("WeChatChannels".into()),
+            ..Default::default()
+        },
     })
 }
 
@@ -209,6 +229,7 @@ pub fn from_ytdlp(v: &Value) -> ProbeInfo {
         audio: audio_bytes,
         size: None,
         is_live: v.get("live_status").and_then(Value::as_str) == Some("is_live"),
+        subs: crate::subtitle::tracks_from_info(v),
         ..Default::default()
     }
 }

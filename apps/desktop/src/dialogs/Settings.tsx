@@ -7,6 +7,7 @@ import {
   Globe02Icon,
   InformationCircleIcon,
   Logout01Icon,
+  RefreshIcon,
   Settings02Icon,
   SmartPhone01Icon,
   SparklesIcon,
@@ -21,14 +22,18 @@ import { Switch } from "@/components/ui/switch";
 import { TextField } from "@/components/ui/text-field";
 import { lang, LANGS, N_, t, tAny } from "@/i18n";
 import { errText, invoke, platform } from "@/lib/bridge";
+import { blockedText, checkUpdate, downloadUpdate, openRelease, requestRestart } from "@/lib/appUpdate";
 import { normalizeUrl } from "@/lib/detect";
 import { dayLabel, home, whenLabel } from "@/lib/format";
 import { notify } from "@/lib/notify";
+import { notesOf, upcomingNotes } from "@/lib/releaseNotes";
 import { effectiveLang, getSystemLang, loadDeps, onEvent, setSettings, useApp } from "@/lib/store";
-import type { EngineReport, EngineStatus, LoginSite, PotStatus, ProxyStatus, Settings } from "@/lib/types";
-import { Collapse, Icon, SdownLogo, SiteIcon, type HugeIcon } from "@/parts";
+import type { AppUpdateStatus, EngineReport, EngineStatus, LoginSite, PotStatus, ProxyStatus, Settings } from "@/lib/types";
+import { Collapse, Icon, ProgressBar, SdownLogo, SiteIcon, type HugeIcon } from "@/parts";
+import { NoteList } from "@/shell/AppUpdate";
 import { restartOnboarding } from "@/dialogs/Onboarding";
 import { SettingsAi } from "@/dialogs/SettingsAi";
+import { SettingsSubtitleSection } from "@/dialogs/SettingsSubtitleSection";
 import { Phones } from "@/dialogs/SettingsPhones";
 import { getDialogSection, openSiteLogin, subscribeDialog, type SettingsSection } from "@/shell/actions";
 import "./settings-login.css";
@@ -150,7 +155,7 @@ function Body({
         {section === "ai" && <AiPane s={s} open={open} />}
         {section === "phones" && <Phones open={open} />}
         {section === "engines" && <EnginesPane s={s} open={open} />}
-        {section === "help" && <HelpPane />}
+        {section === "help" && <HelpPane s={s} />}
       </div>
     </div>
   );
@@ -231,18 +236,27 @@ function GeneralPane({ s, open }: { s: Settings; open: boolean }) {
         <div className="cp-set-sw">
           <Switch
             placement="end"
-            label="空闲时自动静默识别视频台词"
-            description="新视频入库及电脑空闲时自动在后台建立台词索引，打开「台词快切」即可秒搜"
-            checked={s.idleAutoIndex !== false}
-            onChange={(e) => setSettings({ idleAutoIndex: e.target.checked })}
+            label="空闲时自动识别视频字幕与双语"
+            description="新视频入库及电脑空闲时静默建台词索引（默认自动补全中英双语，可在「字幕与 AI」切换离线小模型）"
+            checked={s.idleAutoIndex !== false && s.subtitleAutoMode !== "off"}
+            onChange={(e) =>
+              setSettings({
+                idleAutoIndex: e.target.checked,
+                subtitleAutoMode: e.target.checked ? (s.subtitleAutoMode === "orig" ? "orig" : "bilingual") : "off",
+              })
+            }
           />
         </div>
-        {platform === "mac" && (
+        {(platform === "mac" || platform === "win") && (
           <div className="cp-set-sw">
             <Switch
               placement="end"
-              label="关闭主窗口时驻留在顶部菜单栏"
-              description="点左上角红点隐藏窗口到菜单栏微岛，随时拖入链接下载；按 ⌘Q 完全退出"
+              label={platform === "mac" ? "关闭主窗口时驻留在顶部菜单栏" : "关闭主窗口时最小化到系统托盘"}
+              description={
+                platform === "mac"
+                  ? "点左上角红点隐藏窗口到菜单栏微岛，随时拖入链接下载；按 ⌘Q 完全退出"
+                  : "点右上角关闭按钮隐藏到右下角系统托盘，左键托盘图标随时恢复，右键托盘菜单完全退出"
+              }
               checked={s.closeToTray !== false}
               onChange={(e) => setSettings({ closeToTray: e.target.checked })}
             />
@@ -368,6 +382,7 @@ function NetworkPane({ s, open }: { s: Settings; open: boolean }) {
 function AiPane({ s, open }: { s: Settings; open: boolean }) {
   return (
     <>
+      <SettingsSubtitleSection s={s} open={open} />
       <SettingsAi s={s} open={open} />
 
       <h3 className="cp-set-h">{t("AI 助手")}</h3>
@@ -433,7 +448,73 @@ function EnginesPane({ s, open }: { s: Settings; open: boolean }) {
 
 /* ---------------- 6. 帮助与关于 ---------------- */
 
-function HelpPane() {
+function AboutNotes({ st }: { st: AppUpdateStatus }) {
+  const [open, setOpen] = useState(false);
+  const next = !!st.latest && (st.state === "available" || st.state === "downloading" || st.state === "ready");
+  const items = next ? upcomingNotes(st.notes) : notesOf(st.current);
+  if (!items.length) return null;
+  return (
+    <div className="cp-set-notes">
+      <button className="cp-link" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        {open ? "收起说明" : next ? `v${st.latest ?? ""} 有什么新内容` : "这一版有什么新内容"}
+      </button>
+      <Collapse open={open}>
+        <NoteList items={items} />
+      </Collapse>
+    </div>
+  );
+}
+
+function HelpPane({ s }: { s: Settings }) {
+  const st = useApp((x) => x.appUpdate);
+  const v = st?.latest ?? "";
+  const failed = !!st?.error && st.state !== "checking" && st.state !== "downloading" && st.state !== "installing";
+
+  const pill = (label: string, run: () => void, loading = false) => (
+    <Button variant="secondary" size="sm" className="cp-pill" loading={loading} onClick={run}>
+      {label}
+    </Button>
+  );
+
+  let sub: ReactNode = "检查 sdown.sopc.club 最新版本并一键升级";
+  let action: ReactNode = null;
+  if (st) {
+    if (st.state === "checking") {
+      sub = "正在检查更新…";
+      action = pill("检查更新", () => void checkUpdate(), true);
+    } else if (st.state === "downloading") {
+      sub = `正在下载 v${v}…`;
+    } else if (st.state === "installing") {
+      sub = `正在安装 v${v}…`;
+    } else if (st.state === "ready") {
+      sub =
+        st.error?.step === "install"
+          ? `v${v} 已下载就绪，上次安装失败：${st.error.message}`
+          : `v${v} 已下载就绪，重新打开即为新版`;
+      action = pill("重新打开", requestRestart);
+    } else if (st.blocked && st.blocked !== "unsupported" && st.state === "available") {
+      sub = `有新版本 v${v} · ${blockedText(st.blocked)}`;
+      action = pill("前往官网", () => openRelease(v));
+    } else if (st.state === "available") {
+      sub =
+        failed && st.error?.step !== "check"
+          ? `有新版本 v${v} · 上次下载失败：${st.error!.message}`
+          : `有新版本 v${v}`;
+      action = pill(failed ? "再试一次" : "下载并更新", () => void downloadUpdate());
+    } else if (st.blocked) {
+      sub = blockedText(st.blocked);
+      action = pill("前往官网", () => openRelease(null));
+    } else {
+      sub =
+        st.error?.step === "check"
+          ? `上次检查失败：${st.error.message}`
+          : st.lastCheck
+            ? `已是最新版本 · 上次检查：${whenLabel(st.lastCheck)}`
+            : "尚未检查更新";
+      action = pill("检查更新", () => void checkUpdate());
+    }
+  }
+
   return (
     <>
       <h3 className="cp-set-h">{t("帮助")}</h3>
@@ -445,18 +526,41 @@ function HelpPane() {
         </Row>
       </div>
 
-      <h3 className="cp-set-h">关于</h3>
+      <h3 className="cp-set-h">关于与更新</h3>
       <div className="cp-group">
         <div className="cp-about-row">
           <div className="cp-about-brand">
             <SdownLogo size={28} />
             <div>
-              <b>sdown</b>
-              <small>桌面媒体下载与素材工作台</small>
+              <b>sdown {st ? `v${st.current}` : "v0.4.0"}</b>
+              <small>{sub}</small>
+              {st?.state === "downloading" && (
+                <div className="cp-tprog" style={{ marginTop: 6 }}>
+                  <ProgressBar p={st.progress ?? 0} indeterminate={st.progress == null} tick={250} label="下载新版本" />
+                  <span className="num">{st.progress != null ? `${Math.round(st.progress * 100)}%` : ""}</span>
+                </div>
+              )}
             </div>
           </div>
-          <span className="cp-about-ver">sdown v0.4.0</span>
+          {action ?? <span className="cp-about-ver">sdown v0.4.0</span>}
         </div>
+        {st && <AboutNotes st={st} />}
+        {st && st.blocked !== "unsupported" && st.blocked !== "test" && (
+          <div className="cp-set-sw">
+            <Switch
+              placement="end"
+              label="自动更新 sdown"
+              description="有新版本时在后台下载并校验签名，下次重新打开即自动升级。仅连接 sdown.sopc.club 检查版本，不上传任何隐私信息。"
+              checked={s.appAutoUpdate ?? true}
+              onChange={(e) => {
+                const on = e.target.checked;
+                void setSettings({ appAutoUpdate: on }).then(() => {
+                  if (on && st.state === "available" && !st.blocked) void checkUpdate();
+                });
+              }}
+            />
+          </div>
+        )}
       </div>
     </>
   );
@@ -583,10 +687,25 @@ function siteNote(x: LoginSite): string {
   return x.note || x.gain || "";
 }
 
-const siteState = (x: LoginSite) => (x.state === "in" ? t("已登录") : x.state === "verified" ? t("验证过") : t("没有登录"));
+function siteState(x: LoginSite): { label: string; cls: string } {
+  if (x.state === "in") {
+    if (x.health === "expiring") {
+      const d = x.remainingDays != null ? `剩 ${x.remainingDays} 天` : "即将过期";
+      return { label: `即将过期 · ${d}`, cls: "st warn" };
+    }
+    if (x.remainingDays != null && x.remainingDays > 0) {
+      return { label: `已登录 · 剩 ${x.remainingDays} 天`, cls: "st on" };
+    }
+    return { label: `${t("已登录")} · 长期有效`, cls: "st on" };
+  }
+  if (x.state === "verified") return { label: t("验证过"), cls: "st on" };
+  if (x.health === "expired") return { label: "登录已失效", cls: "st err" };
+  return { label: t("没有登录"), cls: "st" };
+}
 
 function LoginSites({ s, open }: { s: Settings; open: boolean }) {
   const [sites, setSites] = useState<LoginSite[] | null>(null);
+  const [refreshing, setRefreshing] = useState<Record<string, boolean>>({});
   const [other, setOther] = useState(false);
   const [url, setUrl] = useState("");
   const load = () =>
@@ -608,6 +727,23 @@ function LoginSites({ s, open }: { s: Settings; open: boolean }) {
         return load();
       })
       .catch((e) => notify(t("没有退出"), errText(e)));
+  const refreshSite = async (x: LoginSite) => {
+    if (refreshing[x.site]) return;
+    setRefreshing((prev) => ({ ...prev, [x.site]: true }));
+    try {
+      const res = await invoke<{ loggedIn: boolean; remainingDays?: number | null }>("login_refresh_site", { site: x.site });
+      await load();
+      if (res.loggedIn) {
+        notify(`已刷新${tAny(x.name)}登录态`, res.remainingDays != null ? `当前剩余有效期约 ${res.remainingDays} 天` : "登录态有效且已续活");
+      } else {
+        notify(`${tAny(x.name)}登录已失效`, "请点击重新登录以恢复下载能力");
+      }
+    } catch (e) {
+      notify("刷新未完成", errText(e));
+    } finally {
+      setRefreshing((prev) => ({ ...prev, [x.site]: false }));
+    }
+  };
   const typed = normalizeUrl(url);
   const openOther = () => {
     if (!typed) return;
@@ -627,29 +763,47 @@ function LoginSites({ s, open }: { s: Settings; open: boolean }) {
       <h3 className="cp-set-h">{t("已登录的网站")}</h3>
       <p className="cp-set-p">{t("在 sdown 里登录过的网站。登录状态只存在这台电脑上；AI 助手看不到，它让 sdown 下载时和你自己下载一样会带上。")}</p>
       <div className="cp-group">
-        {sites.map((x) => (
-          <div className="cp-set-row cp-site" key={x.site}>
-            <div className="who">
-              <SiteIcon site={x.site} size={16} />
-              <div>
-                <b>
-                  {tAny(x.name)}
-                  <span className={`st${x.state !== "out" ? " on" : ""}`}>{siteState(x)}</span>
-                </b>
-                {siteNote(x) && <small>{siteNote(x)}</small>}
+        {sites.map((x) => {
+          const badge = siteState(x);
+          const isRefreshing = !!refreshing[x.site];
+          return (
+            <div className="cp-set-row cp-site" key={x.site}>
+              <div className="who">
+                <SiteIcon site={x.site} size={16} />
+                <div>
+                  <b>
+                    {tAny(x.name)}
+                    <span className={badge.cls}>{badge.label}</span>
+                  </b>
+                  {siteNote(x) && <small>{siteNote(x)}</small>}
+                </div>
+              </div>
+              <div className="cp-site-acts">
+                {x.state === "in" && x.keepaliveSupported && (
+                  <Button
+                    variant={x.health === "expiring" ? "secondary" : "ghost"}
+                    size="sm"
+                    className={x.health === "expiring" ? "cp-pill" : undefined}
+                    loading={isRefreshing}
+                    icon={<Icon icon={RefreshIcon} size={13} />}
+                    onClick={() => void refreshSite(x)}
+                  >
+                    刷新保活
+                  </Button>
+                )}
+                {x.state === "out" ? (
+                  <Button variant="secondary" size="sm" className="cp-pill" onClick={() => openSiteLogin({ site: x.site })}>
+                    {x.health === "expired" ? "重新登录" : t("登录")}
+                  </Button>
+                ) : (
+                  <Button variant="secondary" size="sm" className="cp-pill" icon={<Icon icon={Logout01Icon} size={14} />} onClick={() => logout(x)}>
+                    {x.state === "verified" ? t("清除") : t("退出")}
+                  </Button>
+                )}
               </div>
             </div>
-            {x.state === "out" ? (
-              <Button variant="secondary" size="sm" className="cp-pill" onClick={() => openSiteLogin({ site: x.site })}>
-                {t("登录")}
-              </Button>
-            ) : (
-              <Button variant="secondary" size="sm" className="cp-pill" icon={<Icon icon={Logout01Icon} size={14} />} onClick={() => logout(x)}>
-                {x.state === "verified" ? t("清除") : t("退出")}
-              </Button>
-            )}
-          </div>
-        ))}
+          );
+        })}
         <div className="cp-site-more">
           <Button variant="ghost" size="sm" icon={<Icon icon={Add01Icon} size={14} />} aria-expanded={other} onClick={() => setOther(!other)}>
             {t("登录其他网站")}

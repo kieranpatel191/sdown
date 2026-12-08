@@ -48,6 +48,14 @@ import {
 import { etaText, home } from "@/lib/format";
 import { notify } from "@/lib/notify";
 import { REVEAL } from "@/lib/os";
+import {
+  hasOpenOverlay,
+  isMenuOrToggleTarget,
+  isTypingTarget,
+  toggleMediaMute,
+  toggleMediaPlay,
+  toggleVideoFullscreen,
+} from "@/lib/playerKeys";
 import { getPref, setPref } from "@/lib/prefs";
 import { clearParams, go, useRoute, type Page } from "@/lib/route";
 import { onEvent, useApp } from "@/lib/store";
@@ -709,13 +717,54 @@ export function Studio() {
     [tab, shotFilter, setTab, seekTo, reduce],
   );
 
-  // 键盘审片快捷键：左右方向键 ±5s，[ / ] 切换上下镜头窗
+  // 键盘审片快捷键：无焦点 Space/K 播停、←/→ ±5s、J/L ±3s、M 静音、F 全屏、[ / ] 切换上下镜头窗
   useEffect(() => {
     if (!activeAsset) return;
     const onKey = (e: globalThis.KeyboardEvent) => {
-      const el = e.target as HTMLElement | null;
-      if (el?.closest("input, textarea, select, [contenteditable], dialog, [role='slider']")) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (isTypingTarget(e.target) || isMenuOrToggleTarget(e.target) || hasOpenOverlay()) return;
+      const lower = e.key.toLowerCase();
+      if (e.code === "Space" || e.key === " " || lower === "k") {
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.repeat) return;
+        if (!playing && canStream && !mediaBad) {
+          seekTo(currentSec);
+        } else {
+          toggleMediaPlay(mediaRef.current);
+        }
+        return;
+      }
+      if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        seekTo(currentSec - 5);
+        return;
+      }
+      if (e.key === "ArrowRight") {
+        e.preventDefault();
+        seekTo(currentSec + 5);
+        return;
+      }
+      if (lower === "j") {
+        e.preventDefault();
+        seekTo(currentSec - 3);
+        return;
+      }
+      if (lower === "l") {
+        e.preventDefault();
+        seekTo(currentSec + 3);
+        return;
+      }
+      if (lower === "m" && mediaRef.current) {
+        e.preventDefault();
+        toggleMediaMute(mediaRef.current);
+        return;
+      }
+      if (lower === "f" && mediaRef.current instanceof HTMLVideoElement) {
+        e.preventDefault();
+        toggleVideoFullscreen(mediaRef.current);
+        return;
+      }
       if (e.key === "[") {
         e.preventDefault();
         const wins = cflim?.windows ?? [];
@@ -736,9 +785,9 @@ export function Studio() {
         }
       }
     };
-    addEventListener("keydown", onKey);
-    return () => removeEventListener("keydown", onKey);
-  }, [activeAsset, cflim, currentSec, focusShotWindow]);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [activeAsset, cflim, currentSec, focusShotWindow, playing, canStream, mediaBad, seekTo]);
 
   const scrubTimeline = (e: ReactMouseEvent<HTMLDivElement>) => {
     const el = tracksRef.current;

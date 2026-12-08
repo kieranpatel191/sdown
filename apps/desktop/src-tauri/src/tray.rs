@@ -1,19 +1,21 @@
-//! macOS 菜单栏微岛（`TrayIcon`）：
-//! - 纯 Rust 生成 44×44 (@2x Retina) 单色模板圆环向下箭头图标（`icon_as_template(true)`，自动适配深浅色菜单栏）
+//! 系统托盘 / 菜单栏微岛（`TrayIcon`，支持 macOS & Windows）：
+//! - macOS：纯 Rust 生成 44×44 (@2x Retina) 单色模板圆环向下箭头图标（`icon_as_template(true)`，自动适配深浅色菜单栏）+ 实时速率文字
+//! - Windows：纯 Rust 生成 44×44 克莱因蓝实心圆环 + 纯白向下箭头图标（深/浅任务栏均清晰可见），左键恢复主窗、右键弹出菜单、Tooltip 实时展示速率
 //! - 快捷菜单：打开主窗口、一键粘贴剪贴板链接立即下载、直达四大核心工作台、完全退出 sdown
-//! - 1.5s 轻量速率微岛：有活跃下载时实时展示 ` ↓ X.X MB/s`，空闲时自动收起文字只留图标
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 use captae_core::{AddRequest, Core, JobState};
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 use std::sync::atomic::Ordering;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 use std::time::Duration;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 use tauri::tray::TrayIconBuilder;
-#[cfg(target_os = "macos")]
+#[cfg(windows)]
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
+#[cfg(any(target_os = "macos", windows))]
 use tauri::AppHandle;
 
 /// 点到线段的欧氏距离，用于绘制抗锯齿圆角笔画（Capsule SDF）
@@ -73,7 +75,43 @@ pub fn build_template_icon_rgba() -> Vec<u8> {
     rgba
 }
 
-#[cfg(target_os = "macos")]
+/// 生成 Windows 任务栏彩色 RGBA 图标（44×44）：克莱因蓝 `#002FA7` 实心圆底 + 纯白向下箭头（深/浅色任务栏均清晰醒目）
+#[cfg(windows)]
+pub fn build_windows_icon_rgba() -> Vec<u8> {
+    const W: usize = 44;
+    const H: usize = 44;
+    let mut rgba = vec![0u8; W * H * 4];
+    let cx = 21.5f32;
+    let cy = 21.5f32;
+    let bg_r = 20.0f32;
+    let half_stroke = 2.0f32;
+
+    for y in 0..H {
+        for x in 0..W {
+            let px = x as f32;
+            let py = y as f32;
+            let r = ((px - cx).powi(2) + (py - cy).powi(2)).sqrt();
+            let bg_cov = (0.5 - (r - bg_r)).clamp(0.0, 1.0);
+            if bg_cov <= 0.0 {
+                continue;
+            }
+            let d_shaft = dist_to_segment(px, py, cx, 11.5, cx, 29.0) - half_stroke;
+            let d_left = dist_to_segment(px, py, 14.0, 22.0, cx, 29.5) - half_stroke;
+            let d_right = dist_to_segment(px, py, 29.0, 22.0, cx, 29.5) - half_stroke;
+            let fg_cov = (0.5 - d_shaft.min(d_left).min(d_right)).clamp(0.0, 1.0);
+
+            // 克莱因蓝 (0, 47, 167) 上叠加纯白 (255, 255, 255) 箭头
+            let idx = (y * W + x) * 4;
+            rgba[idx] = (0.0 + 255.0 * fg_cov).round() as u8;
+            rgba[idx + 1] = (47.0 * (1.0 - fg_cov) + 255.0 * fg_cov).round() as u8;
+            rgba[idx + 2] = (167.0 * (1.0 - fg_cov) + 255.0 * fg_cov).round() as u8;
+            rgba[idx + 3] = (bg_cov * 255.0).round() as u8;
+        }
+    }
+    rgba
+}
+
+#[cfg(any(target_os = "macos", windows))]
 pub fn init(app: &AppHandle, core: Core) -> tauri::Result<()> {
     let open_item = MenuItem::with_id(app, "tray_open", "打开 sdown 主窗口", true, None::<&str>)?;
     let paste_item = MenuItem::with_id(
@@ -106,15 +144,36 @@ pub fn init(app: &AppHandle, core: Core) -> tauri::Result<()> {
         ],
     )?;
 
+    #[cfg(target_os = "macos")]
     let icon = tauri::image::Image::new_owned(build_template_icon_rgba(), 44, 44);
+    #[cfg(windows)]
+    let icon = tauri::image::Image::new_owned(build_windows_icon_rgba(), 44, 44);
     let core_menu = core.clone();
 
-    let tray = TrayIconBuilder::with_id("sdown-micro-island")
+    let mut builder = TrayIconBuilder::with_id("sdown-micro-island")
         .icon(icon)
-        .icon_as_template(true)
         .tooltip("sdown")
-        .menu(&menu)
-        .show_menu_on_left_click(true)
+        .menu(&menu);
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder.icon_as_template(true).show_menu_on_left_click(true);
+    }
+    #[cfg(windows)]
+    {
+        builder = builder
+            .show_menu_on_left_click(false)
+            .on_tray_icon_event(|tray, ev| {
+                if let TrayIconEvent::Click {
+                    button: MouseButton::Left,
+                    button_state: MouseButtonState::Up,
+                    ..
+                } = ev
+                {
+                    crate::show_main(tray.app_handle());
+                }
+            });
+    }
+    let tray = builder
         .on_menu_event(move |app, ev| match ev.id().as_ref() {
             "tray_open" => {
                 crate::show_main(app);
@@ -188,7 +247,14 @@ pub fn init(app: &AppHandle, core: Core) -> tauri::Result<()> {
                 String::new()
             };
             if next_title != last_title {
+                #[cfg(target_os = "macos")]
                 let _ = tray.set_title(Some(next_title.as_str()));
+                let tip = if next_title.is_empty() {
+                    "sdown".to_string()
+                } else {
+                    format!("sdown ·{}", next_title)
+                };
+                let _ = tray.set_tooltip(Some(tip.as_str()));
                 last_title = next_title;
             }
         }

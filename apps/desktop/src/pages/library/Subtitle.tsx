@@ -10,8 +10,10 @@ import { Select } from "@/components/ui/select";
 import { ShimmerText } from "@/components/ui/shimmer-loader";
 import { Switch } from "@/components/ui/switch";
 import { lang as uiLang, parseLang, t, tAny } from "@/i18n";
+import { errText, invoke } from "@/lib/bridge";
 import { etaText } from "@/lib/format";
 import { useDelayed } from "@/lib/hooks";
+import { notify } from "@/lib/notify";
 import { getPref, setPref } from "@/lib/prefs";
 import { getState, loadDeps, useApp } from "@/lib/store";
 import { installWhisper, modelInfo, useWhisper } from "@/lib/whisper";
@@ -40,11 +42,27 @@ export function Subtitle({ a }: { a: Asset }) {
   const [translate, setTranslate] = useState(false);
   const [bilingual, setBilingual] = useState(true);
   const [burn, setBurn] = useState(false);
+  const [localReady, setLocalReady] = useState(false);
+  const [embedding, setEmbedding] = useState<null | "inplace" | "copy">(null);
 
   // 语音识别装没装要看外部工具的状态；还没查过就查一次
   useEffect(() => {
     if (!getState().deps) loadDeps();
   }, []);
+  // 本地离线翻译引擎就绪态：必须在所有提前 return 之前声明，遵守 React Rules of Hooks
+  useEffect(() => {
+    let cancelled = false;
+    invoke<{ translationReady?: boolean }>("local_llm_status")
+      .then((res) => {
+        if (!cancelled) setLocalReady(Boolean(res?.translationReady));
+      })
+      .catch(() => {
+        if (!cancelled) setLocalReady(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [settings?.subtitleTranslateEngine, settings?.localLlmModel, settings?.llmBaseUrl, settings?.llmModel]);
   // 等网站字幕：300ms 以内就有结果的不显示，超过了文字扫光（配方 m）
   const slow = useDelayed(!info || info === "loading", 300);
 
@@ -98,7 +116,7 @@ export function Subtitle({ a }: { a: Asset }) {
   // 步骤里写网站字幕那一条的名字（不带「（自动生成）」；旧版缓存的名字带着，去掉）
   const curTrack = tracks.find((tk) => tk.code === curLang) ?? tracks[0];
   const trackLabel = curTrack ? curTrack.name.replace(/（自动生成）$/, "") : "";
-  const llm = !!(settings?.llmBaseUrl?.trim() && settings?.llmModel?.trim());
+  const llm = localReady || !!(settings?.llmBaseUrl?.trim() && settings?.llmModel?.trim());
   // 字幕已经是界面语言（翻译的目标）就不用翻了。简体中文界面照旧：中文字幕（简体、繁体）都算
   const sameLang = !!curLang && (uiLang() === "zh-CN" ? /^zh/i.test(curLang) : parseLang(curLang) === uiLang());
   const canTranslate = llm && !sameLang;
@@ -115,12 +133,32 @@ export function Subtitle({ a }: { a: Asset }) {
         source: mode,
         language: curLang || null,
         format: fmt.toLowerCase(),
-        translate_to: doTranslate ? translateTarget() : null,
+        translate_to: doTranslate ? "auto" : null,
         bilingual: doTranslate ? bilingual : false,
       },
       doBurn,
       steps,
     );
+  };
+
+  const handleEmbedMp4 = async (inPlace: boolean) => {
+    if (embedding || busy || !isVideo(a)) return;
+    setEmbedding(inPlace ? "inplace" : "copy");
+    try {
+      const res = await invoke<{ path: string; tracks: string[]; inPlace: boolean; assetId: number }>("task_embed_subtitles", {
+        id: a.id,
+        inPlace,
+      });
+      notify(
+        inPlace ? "已无损写入原视频软字幕" : "已无损封装一体视频",
+        `封装轨道：${(res.tracks ?? []).join(" / ")} · QuickTime / IINA / 手机播放器可直接切换`,
+      );
+    } catch (e) {
+      const msg = errText(e);
+      if (msg !== "CANCELLED") notify("无损封装软字幕未完成", msg);
+    } finally {
+      setEmbedding(null);
+    }
   };
 
   return (
@@ -226,6 +264,19 @@ export function Subtitle({ a }: { a: Asset }) {
           {result && <Preview r={result} />}
           <div className="lib-run">
             <StopButton a={a} k="subtitle" op={op} />
+            {isVideo(a) && a.has_transcript && (
+              <Button
+                size="sm"
+                variant="secondary"
+                className="cp-pill"
+                loading={embedding === "inplace"}
+                disabled={busy || embedding !== null}
+                title="将库内双语/中/英软字幕无损写入原 MP4/MKV（1-2 秒，零画质损失，不留零散 .srt）"
+                onClick={() => void handleEmbedMp4(true)}
+              >
+                无损封进原视频
+              </Button>
+            )}
             <Button size="sm" className="cp-pill" loading={busy} onClick={start}>
               {busy ? (mode === "platform" ? t("正在下载") : t("正在识别")) : mode === "platform" ? t("下载字幕") : t("生成字幕")}
             </Button>

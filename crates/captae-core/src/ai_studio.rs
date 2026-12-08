@@ -264,6 +264,156 @@ pub async fn probe_ollama() -> OllamaStatus {
     }
 }
 
+/// 从 OpenAI 兼容 `/v1/models` 或 Ollama `/api/tags` JSON 响应中提取并去重模型 ID 列表。
+pub fn parse_api_models_payload(v: &Value) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut push = |raw: &str| {
+        let cleaned = raw.trim().strip_prefix("models/").unwrap_or(raw.trim());
+        if !cleaned.is_empty() && !out.iter().any(|x: &String| x == cleaned) {
+            out.push(cleaned.to_string());
+        }
+    };
+    if let Some(arr) = v.get("data").and_then(Value::as_array) {
+        for item in arr {
+            if let Some(id) = item
+                .get("id")
+                .and_then(Value::as_str)
+                .or_else(|| item.get("name").and_then(Value::as_str))
+                .or_else(|| item.as_str())
+            {
+                push(id);
+            }
+        }
+    }
+    if let Some(arr) = v.get("models").and_then(Value::as_array) {
+        for item in arr {
+            if let Some(id) = item
+                .get("name")
+                .and_then(Value::as_str)
+                .or_else(|| item.get("id").and_then(Value::as_str))
+                .or_else(|| item.as_str())
+            {
+                push(id);
+            }
+        }
+    }
+    if let Some(arr) = v.as_array() {
+        for item in arr {
+            if let Some(id) = item
+                .as_str()
+                .or_else(|| item.get("id").and_then(Value::as_str))
+                .or_else(|| item.get("name").and_then(Value::as_str))
+            {
+                push(id);
+            }
+        }
+    }
+    out
+}
+
+/// 实时拉取云端 API / 本地 Ollama / LM Studio / 自托管 OpenAI 兼容网关的可用模型列表。
+/// 优先请求 `{base_url}/models`；若为 Ollama 或本机地址失败，自动回退 `{origin}/api/tags`。
+pub async fn fetch_api_models(
+    core: &Core,
+    base_url: &str,
+    api_key: Option<&str>,
+    provider: Option<&str>,
+    use_image_key: bool,
+) -> Result<Vec<String>> {
+    let prov = provider.unwrap_or("").trim().to_ascii_lowercase();
+    let mut base = base_url.trim().trim_end_matches('/').to_string();
+    if base.is_empty() && prov == "ollama" {
+        base = "http://127.0.0.1:11434/v1".to_string();
+    }
+    if base.is_empty() {
+        anyhow::bail!("请先填写接口地址（Base URL），再拉取模型列表");
+    }
+
+    let sec = load_secrets(&core.paths.data);
+    let key = api_key
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| {
+            if use_image_key {
+                sec.image_api_key.trim().to_string()
+            } else {
+                sec.api_key.trim().to_string()
+            }
+        });
+
+    let client = if is_loopback_url(&base) {
+        loopback_client(Duration::from_secs(10))
+    } else {
+        core.http()
+    };
+
+    let models_url = if base.ends_with("/models") {
+        base.clone()
+    } else {
+        format!("{base}/models")
+    };
+
+    let mut req = client
+        .get(&models_url)
+        .timeout(Duration::from_secs(10))
+        .header("Accept", "application/json");
+    if !key.is_empty() {
+        req = req.bearer_auth(&key);
+    }
+
+    let mut primary_err: Option<String> = None;
+    match req.send().await {
+        Ok(resp) => {
+            let status = resp.status();
+            let text = resp.text().await.unwrap_or_default();
+            if status.is_success() {
+                if let Ok(v) = serde_json::from_str::<Value>(&text) {
+                    let list = parse_api_models_payload(&v);
+                    if !list.is_empty() {
+                        return Ok(list);
+                    }
+                    primary_err = Some("接口返回成功，但未包含任何模型条目".to_string());
+                } else {
+                    primary_err = Some("接口返回不是合法 JSON".to_string());
+                }
+            } else if status.as_u16() == 401 || status.as_u16() == 403 {
+                primary_err = Some(format!("鉴权失败（HTTP {}），请检查 API Key 是否有效", status.as_u16()));
+            } else {
+                primary_err = Some(format!("拉取失败（HTTP {}）", status.as_u16()));
+            }
+        }
+        Err(err) => {
+            primary_err = Some(format!("无法连接到模型接口：{err}"));
+        }
+    }
+
+    // Ollama / 本机服务回退 `/api/tags`
+    if prov == "ollama" || base.contains(":11434") || is_loopback_url(&base) {
+        if let Ok(parsed) = url::Url::parse(&base) {
+            let origin = parsed.origin().ascii_serialization();
+            if origin.starts_with("http") {
+                let tags_url = format!("{origin}/api/tags");
+                if let Ok(resp) = client.get(&tags_url).timeout(Duration::from_secs(6)).send().await {
+                    if resp.status().is_success() {
+                        if let Ok(v) = resp.json::<Value>().await {
+                            let list = parse_api_models_payload(&v);
+                            if !list.is_empty() {
+                                return Ok(list);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    anyhow::bail!(
+        "{}",
+        primary_err.unwrap_or_else(|| "未能从接口拉取到可用模型，请确认地址正确或手动输入模型名".to_string())
+    )
+}
+
 pub async fn ai_status(core: &Core) -> AiStatus {
     let cfg = effective_llm_config(core);
     let ollama = probe_ollama().await;
@@ -1606,6 +1756,27 @@ pub async fn run_post_hook(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parse_models_payload_handles_openai_and_ollama_shapes() {
+        let openai = json!({
+            "object": "list",
+            "data": [
+                { "id": "deepseek-chat" },
+                { "id": "deepseek-reasoner" },
+                { "id": "deepseek-chat" }
+            ]
+        });
+        assert_eq!(parse_api_models_payload(&openai), vec!["deepseek-chat", "deepseek-reasoner"]);
+
+        let ollama = json!({
+            "models": [
+                { "name": "qwen2.5vl:7b" },
+                { "name": "models/gemini-2.5-flash" }
+            ]
+        });
+        assert_eq!(parse_api_models_payload(&ollama), vec!["qwen2.5vl:7b", "gemini-2.5-flash"]);
+    }
 
     #[test]
     fn key_masking_never_leaks_secret() {

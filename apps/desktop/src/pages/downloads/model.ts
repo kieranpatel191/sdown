@@ -191,6 +191,54 @@ export function stepsOf(j: Job, s: Settings | null, fresh: [number, number] | nu
   });
 }
 
+/** 同站点待登录/待验证任务聚合横幅 */
+export type LoginGroup = {
+  key: string;
+  site: string;
+  icon: string;
+  kind: "login" | "verify";
+  jobs: Job[];
+};
+
+/** 如果该任务处于等待登录/人机验证状态，返回它所属的站点聚合键 */
+export function loginGroupOf(j: Job): { key: string; site: string; icon: string; kind: "login" | "verify" } | null {
+  if (j.state !== "failed") return null;
+  const a = j.fail?.action;
+  if (a !== "login" && a !== "verify") return null;
+  if (j.fail?.reason === "wechat_channels") {
+    return { key: "yuanbao", site: "腾讯元宝", icon: "yuanbao", kind: "login" };
+  }
+  const site = siteLabel(j.plat, j.url, j.fail?.site);
+  const key = (j.plat || site || j.url).toLowerCase();
+  const kind: "login" | "verify" = site === "YouTube" || a === "login" ? "login" : "verify";
+  return { key, site, icon: j.plat ?? j.url, kind };
+}
+
+/** 将同一站点 >=2 条待登录任务聚合到顶部横幅，避免每行重复铺满大按钮卡片 */
+export function groupPendingLogins(list: Job[]): { banners: LoginGroup[]; groupedIds: Set<number> } {
+  const map = new Map<string, LoginGroup>();
+  for (const j of list) {
+    const info = loginGroupOf(j);
+    if (!info) continue;
+    const hit = map.get(info.key);
+    if (hit) {
+      hit.jobs.push(j);
+      if (info.kind === "login") hit.kind = "login";
+    } else {
+      map.set(info.key, { ...info, jobs: [j] });
+    }
+  }
+  const banners: LoginGroup[] = [];
+  const groupedIds = new Set<number>();
+  for (const g of map.values()) {
+    if (g.jobs.length >= 2) {
+      banners.push(g);
+      for (const j of g.jobs) groupedIds.add(j.id);
+    }
+  }
+  return { banners, groupedIds };
+}
+
 /* ---------------- 失败：说明和按钮 ---------------- */
 
 export type FailAction = "login" | "verify" | "retry" | "open_page" | "open_channels" | "open_sniffer" | "record_live" | "change_dir" | "settings" | null;
@@ -200,11 +248,19 @@ export function failInfo(j: Job): { title: string; hint?: string; action: FailAc
   const f = j.fail;
   const title = f?.message || j.err || t("下载失败");
   if (f?.reason === "wechat_channels") {
+    if (f.code === "need_login" || f.action === "login") {
+      return {
+        title,
+        hint: "用微信扫码登录一次腾讯元宝，登录完成后自动继续下载无水印 MP4（免代理）；也可前往左侧「视频号与嗅探」使用桌面微信监听",
+        action: "login",
+        label: "扫码登录腾讯元宝",
+      };
+    }
     return {
       title,
-      hint: "打开左侧「万能捕获 › 桌面与微信」开启代理并在微信播放即可自动抓取解密，也可在设置里登录腾讯元宝直接解析分享链接",
+      hint: "可前往左侧「视频号与嗅探」使用腾讯元宝直链或桌面微信播放捕获原画",
       action: "open_channels",
-      label: "打开万能捕获",
+      label: "打开视频号捕获",
     };
   }
   if (f?.action !== "login" && f?.action !== "verify" && (f?.code === "unsupported" || f?.code === "no_media" || f?.code === "blocked")) {

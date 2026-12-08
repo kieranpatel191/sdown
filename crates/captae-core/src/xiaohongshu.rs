@@ -230,11 +230,19 @@ pub fn parse_note(root: &Value, id_hint: Option<&str>, page_url: &str) -> Result
             .or_else(|| s(img, &["file_id"]))
             .map(str::to_string)
             .or_else(|| fallback.as_deref().and_then(extract_image_token));
+        let live_url = extract_live_photo_url(img);
         if let Some(tok) = token {
             let clean_url = format!("https://sns-img-bd.xhscdn.com/{tok}");
+            // 若原图 CDN 返回 HEIC/WebP/AVIF，实况图或非 JPEG 时备用地址优先提供同尺寸高质量 JPEG，确保 Apple Live Photo 配对与跨端兼容
+            let jpg_fallback = format!("https://sns-img-qc.xhscdn.com/{tok}?imageView2/2/format/jpg/q/95");
+            let chosen_fallback = if live_url.is_some() {
+                jpg_fallback
+            } else {
+                fallback.clone().unwrap_or(jpg_fallback)
+            };
             items.push(GalleryItem {
                 url: clean_url,
-                fallback_url: fallback.clone(),
+                fallback_url: Some(chosen_fallback),
                 kind: "image".into(),
                 name: num.clone(),
             });
@@ -247,7 +255,7 @@ pub fn parse_note(root: &Value, id_hint: Option<&str>, page_url: &str) -> Result
             });
         }
         // 实况照片动态视频流
-        if let Some(live_url) = extract_live_photo_url(img) {
+        if let Some(live_url) = live_url {
             items.push(GalleryItem {
                 url: live_url,
                 fallback_url: None,

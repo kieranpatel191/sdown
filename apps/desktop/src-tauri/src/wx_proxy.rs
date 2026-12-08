@@ -193,7 +193,18 @@ fn is_ca_trusted(cert_path: &Path) -> bool {
             .map(|o| o.status.success())
             .unwrap_or(false)
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        std::process::Command::new("certutil")
+            .args(["-user", "-verifystore", "Root", "sdown Local Capture CA"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false)
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         false
     }
@@ -241,7 +252,12 @@ fn primary_network_service() -> String {
     "Wi-Fi".to_string()
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
+fn primary_network_service() -> String {
+    "Windows 系统代理 (WinINet)".to_string()
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
 fn primary_network_service() -> String {
     "Default".to_string()
 }
@@ -324,7 +340,119 @@ fn restore_system_proxy(prev: &PrevProxy) {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
+fn notify_wininet_proxy_changed() {
+    #[link(name = "wininet")]
+    extern "system" {
+        fn InternetSetOptionW(
+            h_internet: *mut std::ffi::c_void,
+            dw_option: u32,
+            lp_buffer: *mut std::ffi::c_void,
+            dw_buffer_length: u32,
+        ) -> i32;
+    }
+    const INTERNET_OPTION_SETTINGS_CHANGED: u32 = 39;
+    const INTERNET_OPTION_REFRESH: u32 = 37;
+    unsafe {
+        let _ = InternetSetOptionW(std::ptr::null_mut(), INTERNET_OPTION_SETTINGS_CHANGED, std::ptr::null_mut(), 0);
+        let _ = InternetSetOptionW(std::ptr::null_mut(), INTERNET_OPTION_REFRESH, std::ptr::null_mut(), 0);
+    }
+}
+
+#[cfg(windows)]
+fn parse_win_proxy_server(raw: &str) -> (String, String) {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return (String::new(), String::new());
+    }
+    // 支持 "127.0.0.1:7890" 或 "http=127.0.0.1:7890;https=127.0.0.1:7890"
+    let pick = if trimmed.contains('=') {
+        trimmed
+            .split(';')
+            .find_map(|p| {
+                let (k, v) = p.split_once('=')?;
+                (k.eq_ignore_ascii_case("https") || k.eq_ignore_ascii_case("http")).then_some(v.trim())
+            })
+            .unwrap_or("")
+    } else {
+        trimmed
+    };
+    let clean = pick
+        .trim_start_matches("http://")
+        .trim_start_matches("https://");
+    match clean.rsplit_once(':') {
+        Some((h, p)) => (h.to_string(), p.to_string()),
+        None => (String::new(), String::new()),
+    }
+}
+
+#[cfg(windows)]
+fn snapshot_proxy(service: &str) -> PrevProxy {
+    use winreg::enums::HKEY_CURRENT_USER;
+    use winreg::RegKey;
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    let Ok(key) = hkcu.open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Internet Settings") else {
+        return PrevProxy {
+            service: service.to_string(),
+            web_enabled: false,
+            web_host: String::new(),
+            web_port: String::new(),
+            secure_enabled: false,
+            secure_host: String::new(),
+            secure_port: String::new(),
+        };
+    };
+    let enabled: u32 = key.get_value("ProxyEnable").unwrap_or(0);
+    let server: String = key.get_value("ProxyServer").unwrap_or_default();
+    let (h, p) = parse_win_proxy_server(&server);
+    PrevProxy {
+        service: server,
+        web_enabled: enabled != 0,
+        web_host: h.clone(),
+        web_port: p.clone(),
+        secure_enabled: enabled != 0,
+        secure_host: h,
+        secure_port: p,
+    }
+}
+
+#[cfg(windows)]
+fn apply_system_proxy(_service: &str, port: u16) -> Result<()> {
+    use winreg::enums::HKEY_CURRENT_USER;
+    use winreg::RegKey;
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    let (key, _) = hkcu
+        .create_subkey(r"Software\Microsoft\Windows\CurrentVersion\Internet Settings")
+        .context("打开 Windows Internet Settings 注册表项失败")?;
+    key.set_value("ProxyEnable", &1u32)?;
+    key.set_value("ProxyServer", &format!("127.0.0.1:{port}"))?;
+    let override_val: String = key.get_value("ProxyOverride").unwrap_or_default();
+    if override_val.trim().is_empty() {
+        let _ = key.set_value("ProxyOverride", &"localhost;127.*;10.*;172.16.*;192.168.*;<local>");
+    }
+    notify_wininet_proxy_changed();
+    Ok(())
+}
+
+#[cfg(windows)]
+fn restore_system_proxy(prev: &PrevProxy) {
+    use winreg::enums::HKEY_CURRENT_USER;
+    use winreg::RegKey;
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    let Ok((key, _)) = hkcu.create_subkey(r"Software\Microsoft\Windows\CurrentVersion\Internet Settings") else {
+        return;
+    };
+    let raw_prev = prev.service.trim();
+    if prev.web_enabled && !raw_prev.is_empty() && !raw_prev.starts_with(&format!("127.0.0.1:{DEFAULT_PORT}")) {
+        let _ = key.set_value("ProxyEnable", &1u32);
+        let _ = key.set_value("ProxyServer", &raw_prev);
+    } else {
+        let _ = key.set_value("ProxyEnable", &0u32);
+    }
+    notify_wininet_proxy_changed();
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
 fn snapshot_proxy(service: &str) -> PrevProxy {
     PrevProxy {
         service: service.to_string(),
@@ -336,11 +464,11 @@ fn snapshot_proxy(service: &str) -> PrevProxy {
         secure_port: String::new(),
     }
 }
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 fn apply_system_proxy(_service: &str, _port: u16) -> Result<()> {
     Ok(())
 }
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 fn restore_system_proxy(_prev: &PrevProxy) {}
 
 // ------------------------------------------------------------------ 注入脚本与选择性 MITM
@@ -808,10 +936,14 @@ fn build_status(rt: &ProxyRuntime, data_dir: &Path) -> ProxyStatus {
     let (cert_path, _, _) = cert_paths(data_dir);
     let _ = ensure_ca_files(data_dir);
     let cert_str = cert_path.display().to_string();
-    let trust_cmd = format!(
-        "sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain \"{}\"",
-        cert_str
-    );
+    let trust_cmd = if cfg!(windows) {
+        format!("certutil -user -addstore Root \"{}\"", cert_str)
+    } else {
+        format!(
+            "sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain \"{}\"",
+            cert_str
+        )
+    };
     let service = rt.service.clone().unwrap_or_else(primary_network_service);
     ProxyStatus {
         running: rt.running,

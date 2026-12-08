@@ -15,10 +15,12 @@ import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as
 import { IconButton } from "@/components/ui/icon-button";
 import { errText, fileSrc, invoke, native } from "@/lib/bridge";
 import { notify } from "@/lib/notify";
+import { toggleMediaMute, toggleVideoFullscreen } from "@/lib/playerKeys";
 import { go } from "@/lib/route";
 import { knownAsset, remember } from "@/pages/library/data";
 import { mmss, tc, type Asset, type Cue, type NewFile } from "@/pages/library/model";
 import { Icon } from "./index";
+import { VideoCaptionOverlay } from "./VideoCaptionOverlay";
 
 export type QuickLookOpenDetail = {
   assetId?: number;
@@ -66,6 +68,7 @@ export function QuickLookModal() {
   const scrubbingRef = useRef(false);
   const openedAtRef = useRef(0);
   const pendingStartRef = useRef<number | null>(null);
+  const reqSeqRef = useRef(0);
 
   const close = useCallback(() => {
     const v = videoRef.current;
@@ -114,10 +117,11 @@ export function QuickLookModal() {
       setOpen(true);
 
       const targetId = id ?? initial?.id;
+      const seq = ++reqSeqRef.current;
       if (targetId != null) {
         invoke<Asset | null>("library_get", { id: targetId })
           .then((fresh) => {
-            if (!fresh) return;
+            if (!fresh || reqSeqRef.current !== seq) return;
             remember(fresh);
             setAsset(fresh);
             setDurS((prev) => (fresh.durS && fresh.durS > 0 ? fresh.durS : prev || 60));
@@ -130,13 +134,15 @@ export function QuickLookModal() {
 
         invoke<Cue[]>("library_cues", { id: targetId })
           .then((list) => {
-            if (Array.isArray(list)) setCues(list);
+            if (reqSeqRef.current === seq && Array.isArray(list)) setCues(list);
           })
-          .catch(() => setCues([]));
+          .catch(() => {
+            if (reqSeqRef.current === seq) setCues([]);
+          });
 
         invoke<number[]>("library_waveform", { id: targetId, n: 64 })
           .then((peaks) => {
-            if (Array.isArray(peaks) && peaks.length > 0) {
+            if (reqSeqRef.current === seq && Array.isArray(peaks) && peaks.length > 0) {
               setWave(peaks.map((p) => Math.max(0.1, Math.min(1, Number(p) || 0.15))));
             }
           })
@@ -270,7 +276,7 @@ export function QuickLookModal() {
         e.preventDefault();
         e.stopPropagation();
         if (e.repeat || performance.now() - openedAtRef.current < 85) return;
-        close();
+        togglePlay();
         return;
       }
 
@@ -282,16 +288,40 @@ export function QuickLookModal() {
           togglePlay();
           return;
         }
-        if (lower === "j" || e.key === "ArrowLeft") {
+        if (e.key === "ArrowLeft") {
+          e.preventDefault();
+          e.stopPropagation();
+          seekTo(curTime - 5);
+          return;
+        }
+        if (e.key === "ArrowRight") {
+          e.preventDefault();
+          e.stopPropagation();
+          seekTo(curTime + 5);
+          return;
+        }
+        if (lower === "j") {
           e.preventDefault();
           e.stopPropagation();
           seekTo(curTime - 3);
           return;
         }
-        if (lower === "l" || e.key === "ArrowRight") {
+        if (lower === "l") {
           e.preventDefault();
           e.stopPropagation();
           seekTo(curTime + 3);
+          return;
+        }
+        if (lower === "m" && videoRef.current) {
+          e.preventDefault();
+          e.stopPropagation();
+          toggleMediaMute(videoRef.current);
+          return;
+        }
+        if (lower === "f" && videoRef.current) {
+          e.preventDefault();
+          e.stopPropagation();
+          toggleVideoFullscreen(videoRef.current);
           return;
         }
         if (lower === "i") {
@@ -316,12 +346,6 @@ export function QuickLookModal() {
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [open, close, togglePlay, seekTo, curTime, validRange, handleSliceSelection]);
-
-  const activeCaption = useMemo(() => {
-    if (!cues.length) return "";
-    const hit = cues.find((c) => curTime >= c.start && curTime <= c.end + 0.08);
-    return hit?.text?.trim() ?? "";
-  }, [cues, curTime]);
 
   const scrubFromClientX = useCallback(
     (clientX: number) => {
@@ -502,7 +526,16 @@ export function QuickLookModal() {
             <Icon icon={PlayIcon} size={22} />
           </div>
 
-          {activeCaption && <div className="cp-ql-caption">{activeCaption}</div>}
+          {asset.type === "video" && (
+            <VideoCaptionOverlay
+              key={asset.id}
+              assetId={asset.id}
+              cues={cues}
+              currentTime={curTime}
+              inModal
+              onCuesUpdated={setCues}
+            />
+          )}
         </div>
 
         <footer className="cp-ql-deck">
@@ -571,8 +604,9 @@ export function QuickLookModal() {
               </span>
 
               <div className="cp-ql-hints">
-                <span>J / L ±3s</span>
-                <span>空格 退出</span>
+                <span>空格 播/停</span>
+                <span>←/→ ±5s</span>
+                <span>Esc 退出</span>
               </div>
             </div>
 

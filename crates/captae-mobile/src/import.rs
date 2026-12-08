@@ -79,6 +79,7 @@ impl MobileCore {
             tags: info.tags,
             parent_id: None,
             live: info.live,
+            clip: false,
         };
         let id = self.core.lib.add(&a)?;
         self.core.emit_library();

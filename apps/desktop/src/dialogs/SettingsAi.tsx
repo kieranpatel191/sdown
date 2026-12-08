@@ -26,7 +26,7 @@ import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { TextField } from "@/components/ui/text-field";
 import { t } from "@/i18n";
-import { errText, invoke, openUrl } from "@/lib/bridge";
+import { errText, invoke, openUrl, platform } from "@/lib/bridge";
 import { bare, etaText } from "@/lib/format";
 import { notify } from "@/lib/notify";
 import { getState, setSettings, useApp } from "@/lib/store";
@@ -555,12 +555,14 @@ export function SettingsAi({ s, open }: { s: Settings; open: boolean }) {
         acpRefreshing={acpRefreshing}
         testingSlot={testingSlot}
         slotTests={slotTests}
+        inspectingId={inspectingId}
         loginId={loginId}
         onUpdateText={updateTextRoute}
         onUpdateVision={updateVisionRoute}
         onUpdateImage={updateImageRoute}
         onSaveRoutes={() => persistRoutes(routes)}
         onRefreshAcp={() => loadAcpStatus(true)}
+        onInspectAgent={inspectAgent}
         onTestSlot={runSlotTest}
         onOpenTerminalLogin={openAgentTerminalLogin}
         onJumpGateway={jumpToGateway}
@@ -629,12 +631,14 @@ function AcpRoutingHubCard({
   acpRefreshing,
   testingSlot,
   slotTests,
+  inspectingId,
   loginId,
   onUpdateText,
   onUpdateVision,
   onUpdateImage,
   onSaveRoutes,
   onRefreshAcp,
+  onInspectAgent,
   onTestSlot,
   onOpenTerminalLogin,
   onJumpGateway,
@@ -656,12 +660,14 @@ function AcpRoutingHubCard({
   acpRefreshing: boolean;
   testingSlot: AcpRouteSlot | null;
   slotTests: Partial<Record<AcpRouteSlot, SlotTestState>>;
+  inspectingId: string | null;
   loginId: string | null;
   onUpdateText: (patch: Partial<ModalityRoute>, autoSave?: boolean) => void;
   onUpdateVision: (patch: Partial<ModalityRoute>, autoSave?: boolean) => void;
   onUpdateImage: (patch: Partial<ImageRouteConfig>, autoSave?: boolean) => void;
   onSaveRoutes: () => void;
   onRefreshAcp: () => void;
+  onInspectAgent: (agentId: string) => void;
   onTestSlot: (slot: AcpRouteSlot) => void;
   onOpenTerminalLogin: (agentId: string) => void;
   onJumpGateway: () => void;
@@ -823,6 +829,8 @@ function AcpRoutingHubCard({
                 ariaLabel="大语言模型名称"
                 agent={selectedTextAgent}
                 value={routes.textRoute.model}
+                refreshing={Boolean(selectedTextAgent && inspectingId === selectedTextAgent.id)}
+                onRefresh={selectedTextAgent?.installed ? () => onInspectAgent(selectedTextAgent.id) : undefined}
                 onChange={(v, immediate) => onUpdateText({ model: v }, immediate)}
                 onCommit={onSaveRoutes}
               />
@@ -928,6 +936,8 @@ function AcpRoutingHubCard({
                 ariaLabel="多模态看片模型名称"
                 agent={selectedVisionAgent}
                 value={routes.visionRoute.model}
+                refreshing={Boolean(selectedVisionAgent && inspectingId === selectedVisionAgent.id)}
+                onRefresh={selectedVisionAgent?.installed ? () => onInspectAgent(selectedVisionAgent.id) : undefined}
                 onChange={(v, immediate) => onUpdateVision({ model: v }, immediate)}
                 onCommit={onSaveRoutes}
               />
@@ -1119,19 +1129,16 @@ function AcpRoutingHubCard({
                   }}
                   onKeyDown={(e) => e.key === "Enter" && onSaveRoutes()}
                 />
-                <TextField
-                  size="sm"
+                <ApiModelControl
                   label={t("模型")}
                   placeholder="Kwai-Kolors/Kolors"
                   value={routes.imageRoute.apiModel}
-                  inputClassName="mono"
-                  spellCheck={false}
-                  autoComplete="off"
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    onUpdateImage({ apiModel: v });
-                  }}
-                  onKeyDown={(e) => e.key === "Enter" && onSaveRoutes()}
+                  baseUrl={routes.imageRoute.apiBaseUrl}
+                  apiKey={imgApiKey}
+                  provider={routes.imageRoute.apiProvider}
+                  useImageKey
+                  onChange={(v) => onUpdateImage({ apiModel: v })}
+                  onEnter={onSaveRoutes}
                 />
                 <TextField
                   size="sm"
@@ -1208,31 +1215,60 @@ function AcpRoutingHubCard({
   );
 }
 
-/* ---------------- 模型选择 / 自定义输入自适应组件 ---------------- */
+/* ---------------- 模型选择 / 拉取 / 自定义输入双模组件 ---------------- */
 
 function AgentModelControl({
   ariaLabel,
   agent,
   value,
+  refreshing,
+  onRefresh,
   onChange,
   onCommit,
 }: {
   ariaLabel: string;
   agent?: LocalAcpAgent;
   value: string;
+  refreshing?: boolean;
+  onRefresh?: () => void;
   onChange: (val: string, immediate?: boolean) => void;
   onCommit: () => void;
 }) {
-  const discovered = agent?.models ?? [];
-  const [manual, setManual] = useState<boolean>(() => Boolean(value && discovered.length > 0 && !discovered.includes(value)));
+  // 去掉与「跟随默认模型」重复的 "default" 占位项，保留所有真实可用模型
+  const discovered = useMemo(() => {
+    const out: string[] = [];
+    for (const raw of agent?.models ?? []) {
+      const m = raw.trim();
+      if (!m || m.toLowerCase() === "default") continue;
+      if (!out.includes(m)) out.push(m);
+    }
+    return out;
+  }, [agent?.models]);
+
+  const normalizedVal = value.trim().toLowerCase() === "default" ? "" : value;
+  const [manual, setManual] = useState<boolean>(() => Boolean(normalizedVal && discovered.length > 0 && !discovered.includes(normalizedVal)));
 
   useEffect(() => {
-    if (value && discovered.length > 0 && !discovered.includes(value)) {
+    if (normalizedVal && discovered.length > 0 && !discovered.includes(normalizedVal)) {
       setManual(true);
-    } else if (!value && discovered.length > 0) {
+    } else if (!normalizedVal && discovered.length > 0) {
       setManual(false);
     }
-  }, [agent?.id, discovered, value]);
+  }, [agent?.id, discovered, normalizedVal]);
+
+  const refreshBtn = onRefresh ? (
+    <Button
+      variant="ghost"
+      size="sm"
+      className="cp-model-fetch-btn"
+      loading={refreshing}
+      title="实时拉取该智能体当前可用模型列表"
+      icon={<Icon icon={RefreshIcon} size={13} />}
+      onClick={onRefresh}
+    >
+      拉取
+    </Button>
+  ) : null;
 
   if (discovered.length > 0 && !manual) {
     const options = [
@@ -1245,49 +1281,210 @@ function AgentModelControl({
       { value: "__custom_model__", label: "手动输入模型名…" },
     ];
     return (
-      <Select
+      <div className="cp-model-picker">
+        <Select
+          size="sm"
+          aria-label={ariaLabel}
+          value={discovered.includes(normalizedVal) ? normalizedVal : ""}
+          onChange={(v) => {
+            if (v === "__custom_model__") {
+              setManual(true);
+            } else {
+              onChange(v, true);
+            }
+          }}
+          options={options}
+        />
+        {refreshBtn}
+      </div>
+    );
+  }
+
+  return (
+    <div className="cp-model-picker">
+      <TextField
         size="sm"
         aria-label={ariaLabel}
-        value={discovered.includes(value) ? value : ""}
-        onChange={(v) => {
-          if (v === "__custom_model__") {
-            setManual(true);
-          } else {
-            onChange(v, true);
-          }
-        }}
-        options={options}
+        placeholder="输入模型名或点右侧拉取"
+        value={normalizedVal}
+        inputClassName="mono"
+        spellCheck={false}
+        autoComplete="off"
+        clearable={Boolean(normalizedVal)}
+        suffix={
+          discovered.length > 0 ? (
+            <button
+              type="button"
+              className="cp-acp-model-list-btn"
+              onClick={() => {
+                setManual(false);
+                if (normalizedVal && !discovered.includes(normalizedVal)) onChange("", true);
+              }}
+            >
+              列表({discovered.length})
+            </button>
+          ) : undefined
+        }
+        onChange={(e) => onChange(e.target.value, false)}
+        onBlur={() => onCommit()}
+        onKeyDown={(e) => e.key === "Enter" && onCommit()}
       />
+      {refreshBtn}
+    </div>
+  );
+}
+
+/** 通用 API / 本地模型双模选择器：同时支持「实时一键拉取 `/v1/models` 或 Ollama `/api/tags`」+「随时手动输入模型名」 */
+function ApiModelControl({
+  label,
+  placeholder,
+  value,
+  baseUrl,
+  apiKey,
+  provider,
+  useImageKey,
+  initialModels,
+  onChange,
+  onEnter,
+}: {
+  label: string;
+  placeholder: string;
+  value: string;
+  baseUrl: string;
+  apiKey?: string;
+  provider?: string;
+  useImageKey?: boolean;
+  initialModels?: string[];
+  onChange: (val: string) => void;
+  onEnter?: () => void;
+}) {
+  const [cacheByUrl, setCacheByUrl] = useState<Record<string, string[]>>({});
+  const [fetching, setFetching] = useState(false);
+  const [manual, setManual] = useState<boolean>(true);
+  const urlKey = (baseUrl || provider || "").trim().toLowerCase();
+
+  const models = useMemo(() => {
+    const out: string[] = [];
+    for (const m of [...(cacheByUrl[urlKey] ?? []), ...(initialModels ?? [])]) {
+      const clean = m.trim();
+      if (clean && !out.includes(clean)) out.push(clean);
+    }
+    return out;
+  }, [cacheByUrl, urlKey, initialModels]);
+
+  // 初次拿到了本地模型列表（例如 Ollama）且当前值在列表中时默认展示下拉列表；用户点「手动输入」后绝不强制切回
+  const userToggledRef = useRef(false);
+  useEffect(() => {
+    if (userToggledRef.current) return;
+    if (models.length > 0 && (!value.trim() || models.includes(value.trim()))) {
+      setManual(false);
+    }
+  }, [models, value]);
+
+  const fetchModels = async () => {
+    if (fetching) return;
+    const effectiveBase = baseUrl.trim() || (provider === "ollama" ? "http://127.0.0.1:11434/v1" : "");
+    if (!effectiveBase) {
+      notify("请先填写接口地址", "填好 Base URL 后即可自动拉取该网关下的可用模型");
+      return;
+    }
+    setFetching(true);
+    try {
+      const list = await invoke<string[]>("ai_fetch_models", {
+        baseUrl: effectiveBase,
+        apiKey: apiKey?.trim() ? apiKey.trim() : null,
+        provider: provider || null,
+        useImageKey: Boolean(useImageKey),
+      });
+      setCacheByUrl((prev) => ({ ...prev, [urlKey]: list }));
+      if (list.length > 0) {
+        userToggledRef.current = false;
+        setManual(false);
+        if (!value.trim()) onChange(list[0]);
+        notify(`已拉取 ${list.length} 个可用模型`, "可直接从下拉框选择，也可随时切回手动输入");
+      } else {
+        notify("未返回可用模型", "可直接手动输入模型名称");
+      }
+    } catch (e) {
+      notify("拉取模型列表失败", errText(e));
+    } finally {
+      setFetching(false);
+    }
+  };
+
+  const labelBar = (
+    <span className="cp-field-lbl cp-model-lbl-row">
+      <span>{label}</span>
+      <span className="cp-model-lbl-acts">
+        {models.length > 0 && (
+          <button
+            type="button"
+            className="cp-link"
+            onClick={() => {
+              userToggledRef.current = true;
+              setManual((v) => !v);
+            }}
+          >
+            {manual ? `从列表选 (${models.length})` : "手动输入"}
+          </button>
+        )}
+        <button
+          type="button"
+          className="cp-link"
+          disabled={fetching}
+          onClick={() => void fetchModels()}
+        >
+          {fetching ? "拉取中…" : "拉取模型"}
+        </button>
+      </span>
+    </span>
+  );
+
+  if (models.length > 0 && !manual) {
+    const trimmed = value.trim();
+    const opts = [
+      ...(trimmed && !models.includes(trimmed)
+        ? [{ value: trimmed, label: `${trimmed}（当前已填）`, description: "自定义模型名" }]
+        : []),
+      ...models.map((m) => ({
+        value: m,
+        label: m,
+        description: !useImageKey && isVisionModelName(m) ? "支持视觉看片与翻译" : undefined,
+      })),
+      { value: "__custom_api_model__", label: "手动输入模型名…" },
+    ];
+    return (
+      <div className="cp-api-model-field">
+        <div className="cp-api-model-hd">{labelBar}</div>
+        <Select
+          size="sm"
+          aria-label={label}
+          value={trimmed || models[0]}
+          onChange={(v) => {
+            if (v === "__custom_api_model__") {
+              userToggledRef.current = true;
+              setManual(true);
+            } else {
+              onChange(v);
+            }
+          }}
+          options={opts}
+        />
+      </div>
     );
   }
 
   return (
     <TextField
       size="sm"
-      aria-label={ariaLabel}
-      placeholder="跟随默认模型（可留空）"
+      label={labelBar}
+      placeholder={placeholder}
       value={value}
       inputClassName="mono"
       spellCheck={false}
       autoComplete="off"
-      clearable={Boolean(value)}
-      suffix={
-        discovered.length > 0 ? (
-          <button
-            type="button"
-            className="cp-acp-model-list-btn"
-            onClick={() => {
-              setManual(false);
-              if (value && !discovered.includes(value)) onChange("", true);
-            }}
-          >
-            列表
-          </button>
-        ) : undefined
-      }
-      onChange={(e) => onChange(e.target.value, false)}
-      onBlur={() => onCommit()}
-      onKeyDown={(e) => e.key === "Enter" && onCommit()}
+      onChange={(e) => onChange(e.target.value)}
+      onKeyDown={(e) => e.key === "Enter" && onEnter?.()}
     />
   );
 }
@@ -1907,15 +2104,14 @@ function LlmStudioCard({
                 </div>
                 <p className="cp-ai-preset-desc">{activeCloud.desc}</p>
                 <div className="cp-ai-grid2">
-                  <TextField
-                    size="sm"
+                  <ApiModelControl
                     label={t("模型")}
                     placeholder={activeCloud.model}
                     value={model}
-                    inputClassName="mono"
-                    spellCheck={false}
-                    onChange={(e) => {
-                      const v = e.target.value;
+                    baseUrl={baseUrl || activeCloud.baseUrl}
+                    apiKey={apiKey}
+                    provider={cloudId}
+                    onChange={(v) => {
                       setModel(v);
                       if (v.trim()) setVision(isVisionModelName(v));
                     }}
@@ -2038,35 +2234,18 @@ function LlmStudioCard({
                     )}
 
                     <div className="cp-ai-grid2">
-                      {ai.ollama.models.length > 0 ? (
-                        <Select
-                          size="sm"
-                          label="已安装的本地模型"
-                          value={ai.ollama.models.includes(model) ? model : ai.ollama.models[0]}
-                          onChange={(v) => {
-                            setModel(v);
-                            setVision(isVisionModelName(v));
-                          }}
-                          options={ai.ollama.models.map((mName) => ({
-                            value: mName,
-                            label: mName,
-                            description: isVisionModelName(mName) ? "支持视觉看片与翻译" : "纯文本模型",
-                          }))}
-                        />
-                      ) : (
-                        <TextField
-                          size="sm"
-                          label={t("模型")}
-                          placeholder="qwen2.5vl:7b"
-                          value={model}
-                          inputClassName="mono"
-                          spellCheck={false}
-                          onChange={(e) => {
-                            setModel(e.target.value);
-                            setVision(isVisionModelName(e.target.value));
-                          }}
-                        />
-                      )}
+                      <ApiModelControl
+                        label={t("模型")}
+                        placeholder="qwen2.5vl:7b"
+                        value={model}
+                        baseUrl={baseUrl || "http://127.0.0.1:11434/v1"}
+                        provider="ollama"
+                        initialModels={ai.ollama.models}
+                        onChange={(v) => {
+                          setModel(v);
+                          if (v.trim()) setVision(isVisionModelName(v));
+                        }}
+                      />
                       <TextField
                         size="sm"
                         label={t("接口地址")}
@@ -2112,15 +2291,17 @@ function LlmStudioCard({
                   onChange={(e) => setBaseUrl(e.target.value)}
                 />
                 <div className="cp-ai-grid2">
-                  <TextField
-                    size="sm"
+                  <ApiModelControl
                     label={t("模型")}
                     placeholder="huihui-qwen3.8-27b-abliterated-nvfp4"
                     value={model}
-                    inputClassName="mono"
-                    spellCheck={false}
-                    autoComplete="off"
-                    onChange={(e) => setModel(e.target.value)}
+                    baseUrl={baseUrl}
+                    apiKey={apiKey}
+                    provider={customProvider}
+                    onChange={(v) => {
+                      setModel(v);
+                      if (v.trim()) setVision(isVisionModelName(v));
+                    }}
                   />
                   <TextField
                     size="sm"
@@ -2261,7 +2442,9 @@ function WhisperCard() {
 
   return (
     <>
-      <h3 className="cp-set-h">{t("字幕")} · 本地语音转文字（内置 Metal 引擎 · 免 Python）</h3>
+      <h3 className="cp-set-h">
+        {t("字幕")} · 本地语音转文字（{platform === "mac" ? "内置 Metal 引擎" : "内置原生离线引擎"} · 免 Python）
+      </h3>
       <div className="cp-group">
         <div className="cp-set-row">
           <div>
@@ -2269,12 +2452,16 @@ function WhisperCard() {
               {t("语音转文字")}
               {state === "ready" && (
                 <Badge tone="success" size="sm" dot>
-                  Metal 就绪
+                  {platform === "mac" ? "Metal 就绪" : "引擎就绪"}
                 </Badge>
               )}
             </b>
             <small>{sub}</small>
-            <small className="cp-ai-metal-note">内置 Apple Silicon Metal 加速引擎，无需安装 Python；自动优选国内高速镜像下载模型</small>
+            <small className="cp-ai-metal-note">
+              {platform === "mac"
+                ? "内置 Apple Silicon Metal 加速引擎，无需安装 Python；自动优选国内高速镜像下载模型"
+                : "内置原生离线语音识别引擎，无需安装 Python；自动优选国内高速镜像下载模型"}
+            </small>
             {state === "installing" && (
               <div className="cp-tprog">
                 <ProgressBar p={(task?.pct ?? 0) / 100} indeterminate={!task || task.pct <= 0} tick={900} label={t("安装语音识别")} />

@@ -234,7 +234,7 @@ async fn end_to_end() {
     std::fs::write(&txt, "hello").unwrap();
     assert!(ffmpeg::burn_subtitles(&core.toolbox(), &a.path, &txt, |_| {}).await.is_err());
     if ffmpeg::has_filter(&core.toolbox(), "subtitles").await {
-        let cues = vec![subtitle::Cue { start: 0.5, end: 2.0, text: "你好".into() }];
+        let cues = vec![subtitle::Cue::simple(0.5, 2.0, "你好")];
         let b = subtitle::burn(&core, &a.path, &cues, |_| {}).await.unwrap();
         assert!(b.exists());
     }

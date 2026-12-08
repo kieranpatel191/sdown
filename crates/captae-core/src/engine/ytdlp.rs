@@ -117,10 +117,17 @@ pub fn download_args(req: &AddRequest, out_dir: &Path, tmp: &Path, ffmpeg: Optio
         "-P".into(),
         format!("temp:{}", tmp.display()),
         "-o".into(),
-        "%(title).150B.%(ext)s".into(),
+        out_template(req.section.as_ref(), None),
         "-f".into(),
         format_selector(req, no_watermark, shape.vertical),
     ];
+    if let Some(sec) = req.section.filter(|_| !shape.image) {
+        // 只下一段：yt-dlp 交给 ffmpeg 从网址里截（不整个下完）；精确到帧时才重编补关键帧
+        a.extend(["--download-sections".into(), sec.ytdlp()]);
+        if sec.precise {
+            a.push("--force-keyframes-at-cuts".into());
+        }
+    }
     if let Some(f) = ffmpeg {
         a.push("--ffmpeg-location".into());
         a.push(f.display().to_string());
@@ -158,7 +165,21 @@ pub fn download_args(req: &AddRequest, out_dir: &Path, tmp: &Path, ffmpeg: Optio
         // DASH / HLS 分段站点：同时下几段，跟着「下载加速」走
         a.extend(["-N".into(), (n / 2).clamp(1, 8).to_string()]);
     }
-    if let Some((aria, n)) = use_aria2 {
+    // B 站部分 CDN 镜像拒绝不带 Range 头的全量请求（HTTP 567，yt-dlp #17847）：
+    // 用 8 MiB 分块让首个请求也带 Range，且完整下载 B 站时绕开 aria2 改走原生 HTTP 下载器；录直播/单图/只下一段不加。
+    let bilibili_chunked = req.section.is_none()
+        && !shape.image
+        && !req.record_live
+        && is_bilibili_url(&req.url)
+        && !req.raw_args.as_ref().is_some_and(|args| {
+            args.iter().any(|arg| arg == "--http-chunk-size" || arg.starts_with("--http-chunk-size="))
+        })
+        && !req.headers.keys().any(|key| key.eq_ignore_ascii_case("Range"));
+    if bilibili_chunked {
+        a.extend(["--http-chunk-size".into(), "8388608".into()]);
+    }
+    // 只下一段时 yt-dlp 用 ffmpeg 截取，不交给 aria2c
+    if let Some((aria, n)) = use_aria2.filter(|_| req.section.is_none() || shape.image) {
         a.extend([
             "--downloader".into(),
             format!("{}", aria.display()),
@@ -167,6 +188,9 @@ pub fn download_args(req: &AddRequest, out_dir: &Path, tmp: &Path, ffmpeg: Optio
             "--downloader-args".into(),
             format!("aria2c:-x{n} -s{n} -k1M"),
         ]);
+        if bilibili_chunked {
+            a.extend(["--downloader".into(), "http:native".into()]);
+        }
     }
     for (k, v) in &req.headers {
         a.push("--add-headers".into());
@@ -176,6 +200,22 @@ pub fn download_args(req: &AddRequest, out_dir: &Path, tmp: &Path, ffmpeg: Optio
         a.extend(raw.iter().cloned());
     }
     a
+}
+
+/// 输出文件名。只下一段时在标题后面带上时间区间（例如 `标题 1.23-4.56.mp4`）。
+pub fn out_template(sec: Option<&crate::model::Section>, dur: Option<f64>) -> String {
+    match sec {
+        Some(s) => {
+            let end = s.end.or(dur).map(crate::ffmpeg::trim_label).unwrap_or_default();
+            format!("%(title).150B {}-{end}.%(ext)s", crate::ffmpeg::trim_label(s.start))
+        }
+        None => "%(title).150B.%(ext)s".into(),
+    }
+}
+
+fn is_bilibili_url(url: &str) -> bool {
+    let Some(host) = url::Url::parse(url).ok().and_then(|u| u.host_str().map(|s| s.to_ascii_lowercase())) else { return false };
+    host == "bilibili.com" || host.ends_with(".bilibili.com") || host == "b23.tv"
 }
 
 /// 按空格与引号安全拆分自定义参数（支持单引号、双引号与反斜杠转义）
@@ -237,10 +277,12 @@ pub fn apply_power_args(args: &mut Vec<String>, req: &AddRequest, settings: &cra
     if live && req.live_from_start.unwrap_or(settings.live_from_start) {
         args.push("--live-from-start".into());
     }
-    if let Some(range) = req.clip_range.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-        if !shape.image && !live {
-            let spec = if range.starts_with('*') { range.to_string() } else { format!("*{range}") };
-            args.extend(["--download-sections".into(), spec, "--force-keyframes-at-cuts".into()]);
+    if req.section.is_none() {
+        if let Some(range) = req.clip_range.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            if !shape.image && !live {
+                let spec = if range.starts_with('*') { range.to_string() } else { format!("*{range}") };
+                args.extend(["--download-sections".into(), spec, "--force-keyframes-at-cuts".into()]);
+            }
         }
     }
     if !settings.extra_ytdlp_args.trim().is_empty() {
@@ -548,6 +590,10 @@ async fn probe_url_uncached(tools: &Toolbox, http: &reqwest::Client, r: &ProbeRe
         }
         None => crate::detect::canonical(r.url),
     };
+    // 账号主页链接直接快速返回结构化 Unsupported(not_yet)，避免拉起 yt-dlp 或触发 403/反爬误判
+    if let Some(f) = errors::account_page_failure(&start) {
+        return Err(f);
+    }
     // 小红书：原生无水印解析视频 / 图文 / 实况照片（优先直连 + 看不见的网页兜底）
     if let Some(res) = crate::xiaohongshu::probe(http, &start, r.auth, r.note).await {
         return res;
@@ -1355,7 +1401,9 @@ async fn run_download(ctx: &Ctx, url: &str, info_json: Option<&Path>, out_dir: &
                 }
             }
             Line::Other(o) => {
-                if (o.contains("[Merger]") || o.contains("[VideoRemuxer]") || o.contains("[ExtractAudio]")) && !merging_logged {
+                if o.contains("has already been downloaded") {
+                    ctx.h.update(|j| j.log(tr!("保存位置里已有这个文件，直接使用已有文件")));
+                } else if (o.contains("[Merger]") || o.contains("[VideoRemuxer]") || o.contains("[ExtractAudio]")) && !merging_logged {
                     merging_logged = true;
                     ctx.h.update(|j| {
                         j.speed = 0.0;

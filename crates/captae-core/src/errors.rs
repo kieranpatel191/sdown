@@ -196,6 +196,11 @@ impl Failure {
         Failure { code, message: message.into(), raw: tail(&raw.into()), starts_at: None, site: None, reason: None, brief: None }
     }
 
+    pub fn with_site(mut self, site: impl Into<String>) -> Failure {
+        self.site = Some(site.into());
+        self
+    }
+
     pub fn with_reason(mut self, reason: &str) -> Failure {
         self.reason = Some(reason.into());
         self
@@ -206,9 +211,37 @@ impl Failure {
         self
     }
 
-    /// 给命令行、插件、MCP 的 JSON：{code, message, raw, action, next, site?}
+    pub fn action(&self) -> &'static str {
+        if self.code == ErrorCode::Unsupported && self.reason.as_deref() == Some("not_yet") {
+            return "none";
+        }
+        self.code.action()
+    }
+
+    pub fn next_step(&self) -> &'static str {
+        if self.code == ErrorCode::Unsupported && self.reason.as_deref() == Some("not_yet") {
+            return "Account profile pages are not yet supported directly. Collect individual video URLs into a text file and run 'sdown download --from-file <list.txt>' or paste them in batches in the desktop app.";
+        }
+        self.code.next_step()
+    }
+
+    pub fn cli_hint(&self) -> String {
+        if self.code == ErrorCode::Unsupported && self.reason.as_deref() == Some("not_yet") {
+            return "将作品链接整理为多行清单，运行 sdown download --from-file <清单文件> 或在桌面端批量粘贴导入队列".to_string();
+        }
+        self.code.cli_hint()
+    }
+
+    /// 给命令行、插件、MCP 的 JSON：{code, message, raw, action, next, next_action, site?}
     pub fn to_json(&self) -> Value {
-        let mut v = json!({"code": self.code, "message": self.message, "raw": self.raw, "action": self.code.action(), "next": self.code.next_step()});
+        let mut v = json!({
+            "code": self.code,
+            "message": self.message,
+            "raw": self.raw,
+            "action": self.action(),
+            "next": self.next_step(),
+            "next_action": self.cli_hint()
+        });
         if let Some(t) = self.starts_at {
             v["startsAt"] = json!(t);
         }
@@ -412,6 +445,45 @@ fn unknown_site() -> (String, String) {
     (tr!("sdown 还不认识这个网站，可以用浏览器插件在网页里下"), tr!("sdown 还不认识这个网站"))
 }
 
+/// 是否是平台账号主页链接（抖音主页、小红书用户主页、快手主页等），暂未支持整号直接枚举，提示改用批量队列入口。
+/// 注意排除合法单条作品链接：小红书 `/user/profile/<uid>/<note_id>` 与抖音 `/user/<sec_uid>?modal_id=<aweme_id>`。
+pub fn is_account_page(url: &str) -> bool {
+    let Ok(u) = url::Url::parse(url.trim()) else { return false };
+    let host = u.host_str().unwrap_or("").trim_start_matches("www.").to_ascii_lowercase();
+    let path = u.path().to_ascii_lowercase();
+    let segs: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
+    let on = |d: &str| host == d || host.ends_with(&format!(".{d}"));
+    let douyin_profile = ((on("douyin.com") && segs.first() == Some(&"user"))
+        || (on("iesdouyin.com") && segs.len() >= 2 && segs[0] == "share" && segs[1] == "user"))
+        && crate::douyin::video_id(url).is_none();
+    let xhs_profile = (on("xiaohongshu.com") || on("rednote.com"))
+        && segs.len() == 3
+        && segs[0] == "user"
+        && segs[1] == "profile"
+        && crate::xiaohongshu::note_id(url).is_none();
+    let ks_profile = on("kuaishou.com") && segs.len() == 2 && segs[0] == "profile";
+    douyin_profile || xhs_profile || ks_profile
+}
+
+/// 针对平台账号主页链接直接构造结构化 Unsupported（reason=not_yet）错误，避免浪费时间拉起外部引擎或误导到浏览器插件。
+pub fn account_page_failure(url: &str) -> Option<Failure> {
+    if !is_account_page(url) {
+        return None;
+    }
+    let site = site_name(url);
+    let m = match site {
+        Some(s) => format!("暂不支持直接解析{}账号主页，可将作品链接整理为多行清单，使用 sdown download --from-file 或桌面端批量粘贴导入队列", dynamic(s)),
+        None => "暂不支持直接解析账号主页，可将作品链接整理为多行清单，使用 sdown download --from-file 或桌面端批量粘贴导入队列".to_string(),
+    };
+    let mut f = Failure::new(ErrorCode::Unsupported, m.clone(), format!("account page unsupported: {url}"))
+        .with_reason("not_yet")
+        .with_brief(m);
+    if let Some(s) = site {
+        f = f.with_site(s);
+    }
+    Some(f)
+}
+
 /// 从链接看得出是图片帖的网站和路径（yt-dlp 对它们说 Unsupported URL，或者干脆没有这个网站）。
 pub fn is_image_post(url: &str) -> bool {
     let Ok(u) = url::Url::parse(url.trim()) else { return false };
@@ -545,6 +617,13 @@ fn unsupported_url(text: &str, all: &str, url: &str) -> Detail {
     }
     if is_image_post(url) || is_image_post(&landed) {
         return image_post_detail();
+    }
+    if is_account_page(url) || is_account_page(&landed) {
+        let m = match site {
+            Some(s) => format!("暂不支持直接解析{}账号主页，可将作品链接整理为多行清单，使用 sdown download --from-file 或桌面端批量粘贴导入队列", dynamic(s)),
+            None => "暂不支持直接解析账号主页，可将作品链接整理为多行清单，使用 sdown download --from-file 或桌面端批量粘贴导入队列".to_string(),
+        };
+        return Detail::says(Unsupported, m.clone()).reason("not_yet").brief(m);
     }
     // 短链接跳到了网站首页：分享链接已经失效了（抖音的旧短链）
     let host_of = |s: &str| url::Url::parse(s).ok().and_then(|u| u.host_str().map(str::to_string));
@@ -741,7 +820,34 @@ fn msg_text(code: ErrorCode, url: &str, lower: &str) -> String {
                 tr!("下载组件出了问题")
             }
         }
-        ErrorCode::Unknown => last_line(lower),
+        ErrorCode::Unknown => sanitize_unknown(last_line(lower)),
+    }
+}
+
+/// 判断字符串是否包含成句英文，避免引擎英文报错直接透出到面向用户的 message 层。
+pub(crate) fn has_english_sentence(s: &str) -> bool {
+    static RE_THREE: once_cell::sync::Lazy<regex::Regex> =
+        once_cell::sync::Lazy::new(|| regex::Regex::new(r"\b[A-Za-z]{2,}\s+[A-Za-z]{2,}\s+[A-Za-z]{2,}\b").unwrap());
+    static RE_WORD: once_cell::sync::Lazy<regex::Regex> =
+        once_cell::sync::Lazy::new(|| regex::Regex::new(r"\b[A-Za-z]{2,}\b").unwrap());
+    if RE_THREE.is_match(s) {
+        return true;
+    }
+    let has_cjk = s.chars().any(|c| ('\u{4E00}'..='\u{9FFF}').contains(&c));
+    if !has_cjk {
+        let words: Vec<&str> = RE_WORD.find_iter(s).map(|m| m.as_str()).collect();
+        if words.len() >= 2 && words.iter().any(|w| w.len() >= 3) {
+            return true;
+        }
+    }
+    false
+}
+
+fn sanitize_unknown(line: String) -> String {
+    if has_english_sentence(&line) {
+        tr!("下载失败")
+    } else {
+        line
     }
 }
 
@@ -887,7 +993,7 @@ pub fn classify(text: &str, url: &str) -> Failure {
     let lower = if code == ErrorCode::Tool { text.to_lowercase() } else { focus(text) };
     let (message, brief) = match d.message {
         Some(m) => (m, d.brief),
-        None if code == ErrorCode::Unknown => (last_line_orig(text), None),
+        None if code == ErrorCode::Unknown => (sanitize_unknown(last_line_orig(text)), None),
         None => msg(code, url, &lower),
     };
     let mut f = Failure::new(code, message, text);
@@ -1368,7 +1474,14 @@ pub fn classify_ffmpeg(output: &str, url: &str) -> Failure {
     let code = d.code;
     let (message, brief) = match d.message {
         Some(m) => (m, d.brief),
-        None if code == ErrorCode::Unknown => (tr!("生成文件失败：{error}", error = last_line_orig(output)), None),
+        None if code == ErrorCode::Unknown => {
+            let line = last_line_orig(output);
+            if has_english_sentence(&line) {
+                (tr!("处理失败"), None)
+            } else {
+                (tr!("生成文件失败：{error}", error = line), None)
+            }
+        }
         None => msg(code, url, &lower),
     };
     let mut f = Failure::new(code, message, output);
@@ -1422,7 +1535,7 @@ pub fn from_reqwest(e: &reqwest::Error, url: &str) -> Failure {
     } else {
         classify_code(&chain, &url)
     };
-    let (message, brief) = if code == ErrorCode::Unknown { (clean_line(&chain), None) } else { msg(code, &url, &lower) };
+    let (message, brief) = if code == ErrorCode::Unknown { (sanitize_unknown(clean_line(&chain)), None) } else { msg(code, &url, &lower) };
     let mut f = Failure::new(code, message, chain);
     f.brief = brief;
     f
@@ -1684,7 +1797,8 @@ mod tests {
     fn unknown() {
         let t = "ERROR: [someextractor] 1234567890: Something unexpected happened here; please report this issue on  https://github.com/yt-dlp/yt-dlp/issues?q= , filling out the appropriate issue template. Confirm you are on the latest version using  yt-dlp -U";
         let f = classify(t, "https://www.example.com/watch/?v=1234567890");
-        assert_eq!((f.code, f.message.as_str(), f.code.action()), (ErrorCode::Unknown, "Something unexpected happened here", "copy_error"));
+        assert_eq!((f.code, f.message.as_str(), f.code.action()), (ErrorCode::Unknown, "下载失败", "copy_error"));
+        assert!(f.raw.contains("Something unexpected happened here"));
         assert!(f.raw.contains("please report this issue"));
         assert!(f.code.engine_fault() && f.code.transient());
     }
@@ -1939,5 +2053,38 @@ mod tests {
         // 存进 queue.json 再读回来，名字还在
         let back: Failure = serde_json::from_value(serde_json::to_value(&f).unwrap()).unwrap();
         assert_eq!(back.site.as_deref(), Some("小红书"));
+    }
+
+    #[test]
+    fn english_unknown_sanitized_and_account_page_guided() {
+        // BUG-2: Unknown 英文原文不透出到 message，保留在 raw，且 to_json 带 next_action
+        let f = classify("ERROR: [demo] 123: Something totally unexpected happened inside upstream parser", "https://example.com/v/123");
+        assert_eq!(f.code, ErrorCode::Unknown);
+        assert_eq!(f.message, "下载失败");
+        assert!(f.raw.contains("Something totally unexpected"));
+        assert!(f.to_json().get("next_action").and_then(|v| v.as_str()).is_some());
+        // 短词英文短语同样屏蔽
+        assert!(has_english_sentence("not a valid URL"));
+        assert!(has_english_sentence("HTTP 400: Bad Request"));
+        assert!(has_english_sentence("Bad zip file"));
+
+        // BUG-7: 抖音/小红书账号主页返回 unsupported + reason=not_yet，且 action/next/next_action 均不误导到浏览器插件
+        let u = "https://www.douyin.com/user/MS4wLjABAAAAyi85GGeS9GCLBpS4JAJ-r4Kz0cPVz-b0wIiYaeg_icU";
+        let f2 = classify(&format!("ERROR: Unsupported URL: {u}"), u);
+        assert_eq!(f2.code, ErrorCode::Unsupported);
+        assert_eq!(f2.reason.as_deref(), Some("not_yet"));
+        assert!(f2.message.contains("暂不支持") && f2.message.contains("--from-file"), "{}", f2.message);
+        assert!(!f2.message.contains("浏览器插件"), "{}", f2.message);
+        let j2 = f2.to_json();
+        assert_eq!(j2["action"], "none");
+        assert!(j2["next_action"].as_str().unwrap().contains("--from-file"));
+        assert!(!j2["next_action"].as_str().unwrap().contains("插件"));
+        assert!(!j2["next"].as_str().unwrap().contains("extension"));
+
+        // P0-1 回归防护：移动端抖音主页命中，但小红书作品页与抖音 modal_id 单视频绝不误判为主页
+        assert!(is_account_page("https://www.iesdouyin.com/share/user/MS4wLjABAAAA123"));
+        assert!(is_account_page("https://www.xiaohongshu.com/user/profile/5f1234567890"));
+        assert!(!is_account_page("https://www.xiaohongshu.com/user/profile/5f1234567890/66f012345678901234567890?xsec_token=abc"));
+        assert!(!is_account_page("https://www.douyin.com/user/MS4wLjABAAAA123?modal_id=7451234567890123456"));
     }
 }

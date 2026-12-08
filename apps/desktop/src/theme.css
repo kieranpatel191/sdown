@@ -3242,3 +3242,72 @@ button {
     color: var(--ink);
   }
 }
+
+/* 应用内更新（侧栏提示卡 & 版本更新说明列表） */
+.cp-side-update {
+  margin: 8px 0 2px;
+  padding: 3px 0;
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: 0 0 0 0.5px var(--line);
+}
+.cp-side-update .cp-side-row {
+  padding: 0 9px 0 10px;
+}
+.cp-side-update .glyph,
+.cp-side-update .trail {
+  color: var(--accent);
+}
+.cp-side-update .trail {
+  font-weight: 500;
+}
+.cp-notes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.cp-notes li {
+  position: relative;
+  padding-left: 14px;
+}
+.cp-notes li::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 0.62em;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--ink-4);
+}
+.cp-notes b {
+  font-weight: 600;
+  color: var(--ink);
+}
+.cp-notes-v + .cp-notes-v {
+  margin-top: 16px;
+}
+.cp-notes-v h4 {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+.cp-notes + .cp-dlg-p {
+  margin-top: 12px;
+}
+.cp-set-notes {
+  padding: 10px 14px;
+  border-top: 0.5px solid var(--line);
+}
+.cp-set-notes .cp-notes {
+  padding-top: 10px;
+  font-size: 12.5px;
+}

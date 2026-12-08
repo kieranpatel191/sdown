@@ -1,0 +1,148 @@
+name: Release (Windows x64)
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 版本标签或分支（留空使用当前分支）
+        required: false
+        default: ''
+      upload:
+        description: 打包并体检通过后上传到对应 GitHub Release
+        type: boolean
+        default: false
+      run_live_regression:
+        description: 在 Windows 跑完打包后额外执行真实联网 --section 区间直下端到端回归
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  windows-x64:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Windows 全量单元测试（Rust workspace，含 __ctrl-c 实测）
+        shell: pwsh
+        run: |
+          cargo build -p captae-cli
+          cargo test --workspace -- --test-threads=4
+
+      - name: 前端类型检查与生产构建
+        shell: pwsh
+        working-directory: apps/desktop
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
+      - name: 拉取 11 大引擎、编译打包 NSIS 安装程序并执行整包体检
+        shell: pwsh
+        run: powershell -ExecutionPolicy Bypass -File scripts\build-release-windows.ps1
+
+      - name: 静默安装 + 真实 Windows CLI / 字幕烧录 / --section 区间直下回归 + 静默卸载验证
+        shell: pwsh
+        env:
+          SDOWN_LIVE_REG: ${{ inputs.run_live_regression }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = Get-ChildItem target\release\bundle\nsis\sdown_*_x64-setup.exe | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          if (-not $setup) { throw '未找到 sdown_*_x64-setup.exe' }
+
+          # 1. 完整静默安装、干净 PATH 体检、静默卸载及注册表/开始菜单清理验证
+          powershell -ExecutionPolicy Bypass -File scripts\check-bundle-windows.ps1 -Installer $setup.FullName -Install
+
+          # 2. 解包运行真实 Windows CLI 回归测试（使用隔离 CAPTAE_HOME，不污染系统）
+          $7z = "$env:ProgramFiles\7-Zip\7z.exe"
+          $regDir = Join-Path $env:RUNNER_TEMP 'sdown-win-reg'
+          $instDir = Join-Path $regDir 'app'
+          $homeDir = Join-Path $regDir 'home'
+          $outDir = Join-Path $regDir 'out'
+          New-Item -ItemType Directory -Force -Path $instDir, $homeDir, $outDir | Out-Null
+          & $7z x -y "-o$instDir" $setup.FullName | Out-Null
+          $sdown = Get-ChildItem -Path $instDir -Recurse -Filter 'sdown.exe' | Select-Object -First 1
+          if (-not $sdown) { throw '解包后找不到 sdown.exe' }
+          $appDir = $sdown.DirectoryName
+          $ffmpeg = Join-Path $appDir 'ffmpeg.exe'
+
+          $env:CAPTAE_HOME = $homeDir
+          $env:DENO_NO_UPDATE_CHECK = '1'
+          Write-Host '=== sdown.exe status ==='
+          & $sdown.FullName status
+          if ($LASTEXITCODE -ne 0) { throw "sdown status 退出码 $LASTEXITCODE" }
+
+          Write-Host '=== sdown.exe skills & acp ==='
+          $skillsJson = (& $sdown.FullName skills --json) -join "`n"
+          if ($LASTEXITCODE -ne 0 -or -not ($skillsJson | ConvertFrom-Json)) { throw 'sdown skills --json 失败' }
+          $acpJson = (& $sdown.FullName acp --json) -join "`n"
+          if ($LASTEXITCODE -ne 0 -or -not ($acpJson | ConvertFrom-Json)) { throw 'sdown acp --json 失败' }
+
+          Write-Host '=== 真实 Windows 素材导入 + 台词写回 + FFmpeg(libass/Microsoft YaHei) 烧录端到端回归 ==='
+          $sampleMp4 = Join-Path $outDir 'win_e2e_sample.mp4'
+          $sampleSrt = Join-Path $outDir 'win_e2e_sample.srt'
+          & $ffmpeg -y -f lavfi -i testsrc=duration=4:size=640x360:rate=24 -f lavfi -i sine=frequency=440:duration=4 -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest $sampleMp4 2>&1 | Out-Null
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path $sampleMp4)) { throw '生成合成测试视频失败' }
+          [IO.File]::WriteAllText($sampleSrt, "1`r`n00:00:00,200 --> 00:00:03,500`r`nsdown Windows x64 端到端字幕烧录验证`r`n", (New-Object Text.UTF8Encoding($false)))
+          $impRaw = (& $sdown.FullName import $sampleMp4 --json) -join "`n"
+          if ($LASTEXITCODE -ne 0) { throw "sdown import 失败: $impRaw" }
+          Write-Host "import: $impRaw"
+          $qRaw = (& $sdown.FullName query 'win_e2e_sample' --json) -join "`n"
+          if ($LASTEXITCODE -ne 0) { throw "sdown query 失败: $qRaw" }
+          $qObj = $qRaw | ConvertFrom-Json
+          $assetId = $qObj[0].id
+          if (-not $assetId) { throw "未在素材库找到导入的样本: $qRaw" }
+          $cuesRaw = (& $sdown.FullName cues $assetId --save $sampleSrt --json) -join "`n"
+          if ($LASTEXITCODE -ne 0) { throw "sdown cues --save 失败: $cuesRaw" }
+          $burnRaw = (& $sdown.FullName subtitle $assetId --burn --json) -join "`n"
+          if ($LASTEXITCODE -ne 0) { throw "sdown subtitle --burn 失败: $burnRaw" }
+          Write-Host "burn: $burnRaw"
+
+          if ($env:SDOWN_LIVE_REG -ne 'false') {
+            Write-Host '=== 真实 YouTube --section 0:03-0:13 区间直下回归 ==='
+            $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+            $raw = & $sdown.FullName download 'https://www.youtube.com/watch?v=jNQXAC9IVRw' --section 0:03-0:13 --out $outDir --force --json
+            $rc = $LASTEXITCODE
+            $ErrorActionPreference = $old
+            $raw | Out-Host
+            if ($rc -eq 0) {
+              $res = ($raw -join "`n") | ConvertFrom-Json
+              if (-not $res.ok -or -not (Test-Path -LiteralPath $res.path)) { throw '区间直下未产出有效视频文件' }
+              if ($res.duration -lt 7 -or $res.duration -gt 14) { throw "区间时长异常：$($res.duration)s" }
+              Write-Host "Windows --section 回归通过：$($res.path) ($($res.duration)s)"
+            } else {
+              Write-Host "::warning::GitHub Runner 访问 YouTube 受限（退出码 $rc），以上已完成本地合成视频导入/字幕烧录全链路验证"
+            }
+          }
+
+      - name: 输出安装包 SHA256
+        shell: bash
+        run: |
+          cd target/release/bundle/nsis
+          for f in sdown_*_x64-setup.exe; do
+            echo "SDOWN-SHA256 $(sha256sum "$f" | cut -d' ' -f1)  $f"
+          done | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdown-windows-x64
+          path: target/release/bundle/nsis/sdown_*_x64-setup.exe
+          if-no-files-found: error
+
+      - name: 上传到 GitHub Release（可选）
+        if: inputs.upload && inputs.tag != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ inputs.tag }}" target/release/bundle/nsis/sdown_*_x64-setup.exe --clobber

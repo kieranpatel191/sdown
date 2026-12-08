@@ -14,12 +14,13 @@
 //!
 //! 这里的函数都只能在主线程调（Tauri 的 `with_webview` 回调就在主线程）。
 
-use captae_core::login::Cookie;
+use captae_core::login::{BrowserCookie, Cookie};
 use std::cell::RefCell;
 use std::rc::Rc;
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     ICoreWebView2, ICoreWebView2Controller, ICoreWebView2Cookie, ICoreWebView2CookieList, ICoreWebView2CookieManager, ICoreWebView2Settings2, ICoreWebView2_2, ICoreWebView2_22, ICoreWebView2_8,
-    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL, COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL,
+    COREWEBVIEW2_COOKIE_SAME_SITE_KIND_LAX, COREWEBVIEW2_COOKIE_SAME_SITE_KIND_NONE, COREWEBVIEW2_COOKIE_SAME_SITE_KIND_STRICT, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
+    COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL,
 };
 use webview2_com::{take_pwstr, GetCookiesCompletedHandler};
 use windows_core::{Interface, BOOL, HSTRING, PCWSTR, PWSTR};
@@ -125,19 +126,38 @@ pub fn delete(c: &ICoreWebView2Controller, pick: impl Fn(&Cookie) -> bool + 'sta
     });
 }
 
-/// 测试钩子用：往登录存储里放一个 cookie（域名原样，`.example.com` 就是连子域名的）
-#[cfg(debug_assertions)]
-pub fn add(c: &ICoreWebView2Controller, ck: &Cookie) -> Result<(), String> {
+/// 往登录存储里放一个 cookie（域名原样，`.example.com` 就是连子域名的，`x.com` 只给这一个主机）。
+/// `same_site` 是 chrome.cookies 的写法（no_restriction / lax / strict），没有或 unspecified 时用 WebView2 的默认。
+pub fn add(c: &ICoreWebView2Controller, ck: &Cookie, same_site: Option<&str>) -> Result<(), String> {
     (|| unsafe {
         let m = cookie_manager(c)?;
         let raw = m.CreateCookie(&HSTRING::from(&ck.name), &HSTRING::from(&ck.value), &HSTRING::from(&ck.domain), &HSTRING::from(&ck.path))?;
         raw.SetIsSecure(ck.secure)?;
+        raw.SetIsHttpOnly(ck.http_only)?;
+        match same_site {
+            Some("no_restriction") => raw.SetSameSite(COREWEBVIEW2_COOKIE_SAME_SITE_KIND_NONE)?,
+            Some("lax") => raw.SetSameSite(COREWEBVIEW2_COOKIE_SAME_SITE_KIND_LAX)?,
+            Some("strict") => raw.SetSameSite(COREWEBVIEW2_COOKIE_SAME_SITE_KIND_STRICT)?,
+            _ => {}
+        }
         if let Some(t) = ck.expires {
             raw.SetExpires(t as f64)?;
         }
         m.AddOrUpdateCookie(&raw)
     })()
     .map_err(|e| e.to_string())
+}
+
+/// 「在浏览器里登录」：插件交回来的一批 cookie 放进登录存储，交出放进了几个（WebView2 不收的跳过、记日志，不报错）
+pub fn add_all(c: &ICoreWebView2Controller, cookies: &[BrowserCookie]) -> Result<usize, String> {
+    let mut n = 0;
+    for b in cookies {
+        match add(c, &b.cookie, b.same_site.as_deref()) {
+            Ok(()) => n += 1,
+            Err(e) => tracing::info!("登录存储没收下 cookie {}@{}：{e}", b.cookie.name, b.cookie.domain),
+        }
+    }
+    Ok(n)
 }
 
 /// Tauri 挂在每块 webview 上的协议（tauri.conf.json 没开 useHttpsScheme 时是 http，开了是 https，两种都摘）

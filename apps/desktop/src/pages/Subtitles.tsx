@@ -44,6 +44,13 @@ import { tAny } from "@/i18n";
 import { errText, fileSrc, invoke, native, reveal } from "@/lib/bridge";
 import { copyFilesToClipboardWithToast } from "@/lib/fcpxml";
 import { notify } from "@/lib/notify";
+import {
+  hasOpenOverlay,
+  isMenuOrToggleTarget,
+  isTypingTarget,
+  toggleMediaMute,
+  toggleVideoFullscreen,
+} from "@/lib/playerKeys";
 import { getPref, setPref } from "@/lib/prefs";
 import { go, useRoute } from "@/lib/route";
 import { getState, loadDeps, onEvent, useApp } from "@/lib/store";
@@ -85,6 +92,10 @@ export type EditableCue = {
   end: number;
   primary: string;
   secondary: string;
+  orig?: string;
+  lang?: string;
+  zh?: string;
+  en?: string;
 };
 
 type StoredCueDoc = {
@@ -325,21 +336,43 @@ function clearStoredDoc(assetId: number) {
 
 function rawCuesToEditable(assetId: number, list: Cue[]): EditableCue[] {
   return list.map((c, idx) => {
-    const { primary, secondary } = splitBilingualCue(c.text);
+    const zh = (c.zh ?? "").trim();
+    const en = (c.en ?? "").trim();
+    const orig = (c.orig ?? "").trim();
+    let primary = "";
+    let secondary = "";
+    if (zh && en && zh !== en) {
+      primary = zh;
+      secondary = en;
+    } else if (zh && orig && zh !== orig) {
+      primary = zh;
+      secondary = orig;
+    } else if (en && orig && en !== orig) {
+      primary = en;
+      secondary = orig;
+    } else {
+      const sp = splitBilingualCue(c.text);
+      primary = sp.primary || zh || en || orig;
+      secondary = sp.secondary;
+    }
     return {
       id: `cue-${assetId}-${idx}-${Math.round(c.start * 10)}`,
       start: Math.round(c.start * 10) / 10,
       end: Math.round(Math.max(c.start + 0.5, c.end) * 10) / 10,
       primary,
       secondary,
+      orig: orig || undefined,
+      lang: (c.lang ?? "").trim() || undefined,
+      zh: zh || undefined,
+      en: en || undefined,
     };
   });
 }
 
-/** 序列化为后端 SQLite asset_cues / FTS5 与 subtitle.rs::to_ass 兼容格式（双语以 \n 连接） */
+/** 序列化为后端 SQLite 多轨 asset_cues（保留 orig/lang/zh/en，避免编辑后覆盖原声或丢失日韩原轨） */
 function serializeCuesForBackend(
   list: EditableCue[],
-): { start: number; end: number; text: string }[] {
+): { start: number; end: number; text: string; orig?: string; lang?: string; zh?: string; en?: string }[] {
   return list
     .map((c) => {
       const p = c.primary.trim();
@@ -350,7 +383,18 @@ function serializeCuesForBackend(
         Math.round((start + 0.2) * 100) / 100,
         Math.round(c.end * 100) / 100,
       );
-      return { start, end, text };
+      const zh = c.zh && p && hasCjk(p) ? p : hasCjk(p) ? p : c.zh;
+      const en = c.en && s && !hasCjk(s) ? s : s && !hasCjk(s) ? s : !hasCjk(p) && p && c.lang === "en" ? p : c.en;
+      const orig = c.orig || (c.lang === "zh" ? zh || p : s || p);
+      return {
+        start,
+        end,
+        text,
+        ...(orig ? { orig } : {}),
+        ...(c.lang ? { lang: c.lang } : {}),
+        ...(zh ? { zh } : {}),
+        ...(en ? { en } : {}),
+      };
     })
     .filter((c) => c.text.length > 0);
 }
@@ -725,6 +769,7 @@ export function Subtitles() {
   const [extracting, setExtracting] = useState(false);
   const [translating, setTranslating] = useState(false);
   const [burning, setBurning] = useState(false);
+  const [embedding, setEmbedding] = useState<null | "inplace" | "copy">(null);
   const [importing, setImporting] = useState(false);
   const [burnedByAsset, setBurnedByAsset] = useState<Record<number, BurnedRecord>>({});
 
@@ -1111,6 +1156,53 @@ export function Subtitles() {
     return () => cancelAnimationFrame(raf);
   }, [playing, useNativeVideo, durationS]);
 
+  // 字幕工作台全局审片快捷键（无焦点状态生效）：Space/K 播停、←/→ ±5s、J/L ±3s、M 静音、F 全屏
+  useEffect(() => {
+    if (tab !== "editor" || !activeAsset) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (isTypingTarget(e.target) || isMenuOrToggleTarget(e.target) || hasOpenOverlay()) return;
+      const lower = e.key.toLowerCase();
+      if (e.code === "Space" || e.key === " " || lower === "k") {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!e.repeat) togglePlay();
+        return;
+      }
+      if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        seekTo(playheadS - 5);
+        return;
+      }
+      if (e.key === "ArrowRight") {
+        e.preventDefault();
+        seekTo(playheadS + 5);
+        return;
+      }
+      if (lower === "j") {
+        e.preventDefault();
+        seekTo(playheadS - 3);
+        return;
+      }
+      if (lower === "l") {
+        e.preventDefault();
+        seekTo(playheadS + 3);
+        return;
+      }
+      if (lower === "m" && videoRef.current) {
+        e.preventDefault();
+        toggleMediaMute(videoRef.current);
+        return;
+      }
+      if (lower === "f" && videoRef.current) {
+        e.preventDefault();
+        toggleVideoFullscreen(videoRef.current);
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [tab, activeAsset, togglePlay, seekTo, playheadS]);
+
   // 当前播放头命中的字幕行 & 16:9 画面预览展示的字幕行
   const playingCue = useMemo(
     () => cues.find((c) => playheadS >= c.start && playheadS <= c.end) ?? null,
@@ -1280,6 +1372,7 @@ export function Subtitles() {
           format: "srt",
           translate_to: null,
           bilingual: false,
+          write_file: false,
         },
         burn: false,
       });
@@ -1306,16 +1399,9 @@ export function Subtitles() {
     }
   };
 
-  // ✦ AI 一键双语翻译（平滑补全中英对照并即时持久化到 sdown-sub-cues-v1:${assetId}）
+  // ✦ AI 一键双语翻译（直接翻译已有台词，绝不重跑 Whisper；自动感知原语种双向中英补全）
   const handleAiBilingualTranslate = async () => {
     if (!activeAsset || translating || extracting || burning) return;
-    if (native && !llmReady) {
-      notify("请先配置 AI 翻译服务", "在设置 › AI 引擎中填入模型后即可一键翻译双语", {
-        label: "去配置",
-        run: () => openDialog("settings", "ai"),
-      });
-      return;
-    }
 
     setTranslating(true);
     try {
@@ -1324,11 +1410,12 @@ export function Subtitles() {
         await invoke<SubResult>("task_subtitle", {
           id: activeAsset.id,
           opts: {
-            source: hasPlatformTracks ? "platform" : "whisper",
+            source: hasPlatformTracks ? "platform" : "auto",
             language: curLang || null,
             format: "srt",
-            translate_to: translateTarget(),
+            translate_to: "auto",
             bilingual: true,
+            write_file: false,
           },
           burn: false,
         });
@@ -1336,26 +1423,26 @@ export function Subtitles() {
         working = rawCuesToEditable(activeAsset.id, fetched);
         setInitialCues(working);
       } else {
-        await invoke<SubResult>("task_subtitle", {
+        // 先取消防抖定时器并立即把用户刚改过的台词刷进 SQLite，再直接翻译（绝不重跑 Whisper）
+        if (syncTimerRef.current != null) {
+          window.clearTimeout(syncTimerRef.current);
+          syncTimerRef.current = null;
+        }
+        await invoke("library_save_cues", {
           id: activeAsset.id,
-          opts: {
-            source: hasPlatformTracks ? "platform" : "whisper",
-            language: curLang || null,
-            format: "srt",
-            translate_to: translateTarget(),
-            bilingual: true,
-          },
-          burn: false,
+          cues: serializeCuesForBackend(working),
+        }).catch(() => undefined);
+        await invoke("task_translate_cues", {
+          id: activeAsset.id,
+          target: "auto",
         });
-        if (native) {
-          const nativeUpdated = await invoke<Cue[]>("library_cues", { id: activeAsset.id }).catch(() => []);
-          if (nativeUpdated.length === working.length) {
-            working = rawCuesToEditable(activeAsset.id, nativeUpdated);
-          }
+        const nativeUpdated = await invoke<Cue[]>("library_cues", { id: activeAsset.id }).catch(() => []);
+        if (nativeUpdated.length > 0) {
+          working = rawCuesToEditable(activeAsset.id, nativeUpdated);
         }
       }
 
-      const enriched = working.map((c, idx) => buildIdiomaticCounterpart(c, idx));
+      const enriched = native ? working : working.map((c, idx) => buildIdiomaticCounterpart(c, idx));
       commitCues(enriched, offsetS, initialCues.length ? initialCues : working, true);
       if (enriched.length > 0 && !selectedCueId) {
         setSelectedCueId(enriched[0].id);
@@ -1365,11 +1452,14 @@ export function Subtitles() {
         setOrder("zh-en");
       }
       await loadMediaLibrary();
-      notify("AI 双语对照已生成", `已为全部 ${enriched.length} 句台词补全自然中英双语字幕`);
+      notify("双语对照已生成", `已为全部 ${enriched.length} 句台词补全中英双语字幕`);
     } catch (e) {
       const msg = errText(e);
       if (msg !== "CANCELLED") {
-        notify("AI 双语翻译未完成", msg);
+        notify("双语翻译未完成", msg, {
+          label: "去配置翻译引擎",
+          run: () => openDialog("settings", "ai"),
+        });
       }
     } finally {
       setTranslating(false);
@@ -1457,6 +1547,44 @@ export function Subtitles() {
   const cancelCurrentTask = () => {
     if (!activeSubtitleTask) return;
     invoke("task_cancel", { id: activeSubtitleTask.id }).catch(() => undefined);
+  };
+
+  // 无损多轨软字幕封装一体 MP4/MKV（先刷写当前手工精修台词，再 -c:v copy -c:a copy 1 秒封装）
+  const handleEmbedSoftMp4 = async (inPlace: boolean) => {
+    if (!activeAsset || !isVideo(activeAsset) || embedding || burning || cues.length === 0) return;
+    if (!activeAsset.exists) {
+      notify("原视频文件已不在原处", activeAsset.path);
+      return;
+    }
+    setEmbedding(inPlace ? "inplace" : "copy");
+    try {
+      if (syncTimerRef.current != null) {
+        window.clearTimeout(syncTimerRef.current);
+        syncTimerRef.current = null;
+      }
+      const serialized = serializeCuesForBackend(cues);
+      await invoke("library_save_cues", { id: activeAsset.id, cues: serialized });
+      const res = await invoke<{ path: string; tracks: string[]; inPlace: boolean; assetId: number }>("task_embed_subtitles", {
+        id: activeAsset.id,
+        inPlace,
+      });
+      await loadMediaLibrary();
+      const trackStr = (res.tracks ?? []).join(" / ");
+      notify(
+        inPlace ? "已无损写入原视频多轨软字幕" : "已无损封装一体 MP4/MKV",
+        `轨道：${trackStr} · 零画质损失，QuickTime / IINA / 手机播放器可直接切换`,
+        !inPlace && res.assetId != null
+          ? { label: "在素材库查看", run: () => go("library", { asset: String(res.assetId) }) }
+          : { label: "在访达中显示", run: () => void reveal(res.path) },
+      );
+    } catch (e) {
+      const msg = errText(e);
+      if (msg !== "CANCELLED") {
+        notify("无损封装软字幕未完成", msg);
+      }
+    } finally {
+      setEmbedding(null);
+    }
   };
 
   /* ================ 外挂字幕即刻导出 ================ */
@@ -1739,17 +1867,19 @@ export function Subtitles() {
             source: srcMode,
             language: null,
             format: batchExportSrt ? "srt" : "vtt",
-            translate_to: batchBilingual ? translateTarget() : null,
+            translate_to: batchBilingual ? "auto" : null,
             bilingual: batchBilingual,
+            write_file: batchExportSrt,
           },
           burn: false,
         });
 
         const rawList = await invoke<Cue[]>("library_cues", { id: item.id }).catch(() => []);
         const baseCues = rawCuesToEditable(item.id, rawList);
-        const finalCues = batchBilingual
-          ? baseCues.map((c, idx) => buildIdiomaticCounterpart(c, idx))
-          : baseCues;
+        const finalCues =
+          batchBilingual && !native
+            ? baseCues.map((c, idx) => buildIdiomaticCounterpart(c, idx))
+            : baseCues;
 
         if (finalCues.length > 0) {
           writeStoredDoc(item.id, {
@@ -2390,16 +2520,41 @@ export function Subtitles() {
                     )}
 
                     {isVideo(activeAsset) ? (
-                      <div className="sub-burn-cta-row">
+                      <div className="sub-burn-cta-row" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                          <Button
+                            size="sm"
+                            variant="primary"
+                            className="cp-pill"
+                            style={{ flex: "1 1 180px" }}
+                            loading={embedding === "inplace"}
+                            disabled={cues.length === 0 || !activeAsset.exists || extracting || translating || burning || embedding !== null}
+                            title="视频流与音频流完全 -c copy 无损拷贝，1-2 秒把「中英双语 / 简体中文 / English」三条软轨写入原 MP4/MKV"
+                            onClick={() => void handleEmbedSoftMp4(true)}
+                          >
+                            {embedding === "inplace" ? "正在无损写入软字幕…" : "⚡ 无损写入原 MP4（多轨软字幕）"}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            className="cp-pill"
+                            loading={embedding === "copy"}
+                            disabled={cues.length === 0 || !activeAsset.exists || extracting || translating || burning || embedding !== null}
+                            title="保留原文件不动，1-2 秒无损另存一份自带多语软字幕的一体视频"
+                            onClick={() => void handleEmbedSoftMp4(false)}
+                          >
+                            {embedding === "copy" ? "封装中…" : "另存一体 MP4"}
+                          </Button>
+                        </div>
                         <Button
                           size="md"
-                          variant="primary"
+                          variant="secondary"
                           className="cp-pill sub-burn-btn"
                           loading={burning}
-                          disabled={cues.length === 0 || !activeAsset.exists || extracting || translating}
+                          disabled={cues.length === 0 || !activeAsset.exists || extracting || translating || embedding !== null}
                           onClick={handleHardBurn}
                         >
-                          {burning ? "正在压制硬字幕新视频…" : "🎬 压制双语硬字幕成片"}
+                          {burning ? "正在压制硬字幕新视频…" : "🎬 压制双语硬字幕成片（发抖音/微信用）"}
                         </Button>
                       </div>
                     ) : (

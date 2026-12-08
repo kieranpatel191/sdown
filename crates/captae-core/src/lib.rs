@@ -9,6 +9,7 @@ pub mod ai_studio;
 // 只有桌面端用（desktop feature），手机端不编进去，见 Cargo.toml
 #[cfg(feature = "desktop")]
 pub mod api;
+pub mod categorize;
 pub mod clipboard;
 pub mod config;
 pub mod detect;
@@ -18,6 +19,8 @@ pub mod errors;
 pub mod ffmpeg;
 pub mod i18n;
 pub mod library;
+pub mod live_photo;
+pub mod local_llm;
 pub mod login;
 // 只有桌面端用（desktop feature），手机端不编进去，见 Cargo.toml
 #[cfg(feature = "desktop")]

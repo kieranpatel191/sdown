@@ -104,7 +104,7 @@ pub(crate) async fn stream_model_with_fallback(
     if let Some(parent) = dst.parent() {
         tokio::fs::create_dir_all(parent).await?;
     }
-    let part = dst.with_extension("bin.part");
+    let part = PathBuf::from(format!("{}.part", dst.display()));
     let mut last_err = String::new();
 
     for (idx, url) in urls.iter().enumerate() {

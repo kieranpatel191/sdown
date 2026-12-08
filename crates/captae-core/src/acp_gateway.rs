@@ -120,6 +120,22 @@ pub fn scan_extra_bin_dirs(home: &Path) -> Vec<PathBuf> {
         push_unique(PathBuf::from("/usr/local/bin"));
     }
 
+    if cfg!(windows) {
+        if let Some(appdata) = std::env::var_os("APPDATA").filter(|v| !v.is_empty()) {
+            push_unique(PathBuf::from(appdata).join("npm"));
+        }
+        if let Some(local) = std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()) {
+            let local = PathBuf::from(local);
+            push_unique(local.join("Microsoft").join("WindowsApps"));
+            push_unique(local.join("Programs"));
+            push_unique(local.join("pnpm"));
+        }
+        if !home.as_os_str().is_empty() {
+            push_unique(home.join("scoop").join("shims"));
+            push_unique(home.join(".deno").join("bin"));
+        }
+    }
+
     dirs
 }
 
@@ -158,19 +174,32 @@ pub fn resolve_agent_bin_in(bin: &str, search_dirs: &[PathBuf]) -> Option<PathBu
             return Some(direct.to_path_buf());
         }
         if cfg!(windows) && direct.extension().is_none() {
-            let with_exe = direct.with_extension("exe");
-            if is_executable_file(&with_exe) {
-                return Some(with_exe);
+            for ext in ["exe", "cmd", "bat"] {
+                let cand = direct.with_extension(ext);
+                if is_executable_file(&cand) {
+                    return Some(cand);
+                }
             }
         }
         return None;
     }
 
     let target_name = exe_file_name(trimmed);
+    let win_extra_names: Vec<String> = if cfg!(windows) && Path::new(trimmed).extension().is_none() {
+        vec![format!("{trimmed}.cmd"), format!("{trimmed}.bat")]
+    } else {
+        vec![]
+    };
     for dir in search_dirs {
         let cand = dir.join(&target_name);
         if is_executable_file(&cand) {
             return Some(cand);
+        }
+        for extra in &win_extra_names {
+            let c2 = dir.join(extra);
+            if is_executable_file(&c2) {
+                return Some(c2);
+            }
         }
         if target_name != trimmed {
             let raw_cand = dir.join(trimmed);
@@ -224,6 +253,7 @@ pub fn build_child_path_env(resolved_bin: Option<&Path>, home: &Path) -> OsStrin
 fn prepare_agent_cmd(agent_id: &str, bin_path: &Path) -> Command {
     let mut cmd = Command::new(bin_path);
     cmd.kill_on_drop(true);
+    crate::tools::no_window(&mut cmd);
     let home = crate::util::home_dir();
     cmd.env("PATH", build_child_path_env(Some(bin_path), &home));
     cmd.env("NO_COLOR", "1");
@@ -293,6 +323,126 @@ pub struct LocalAcpAgent {
     pub models: Vec<String>,
     pub note: String,
     pub website: String,
+}
+
+fn push_unique_model(models: &mut Vec<String>, raw: &str) {
+    let m = raw.trim();
+    if m.is_empty() || m.eq_ignore_ascii_case("default") {
+        return;
+    }
+    if !models.iter().any(|x| x == m) {
+        models.push(m.to_string());
+    }
+}
+
+/// 解析 `agy models` 输出（每行 `model-id\tDisplay Name`，自动过滤进度提示行）。
+fn parse_agy_models_output(raw: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for line in raw.lines() {
+        let clean = crate::ai_studio::strip_ansi(line);
+        let trimmed = clean.trim();
+        if trimmed.is_empty() || trimmed.starts_with("Fetching") || trimmed.starts_with("Available") || trimmed.starts_with("Error") {
+            continue;
+        }
+        let id = trimmed
+            .split('\t')
+            .next()
+            .unwrap_or("")
+            .split_whitespace()
+            .next()
+            .unwrap_or("")
+            .trim();
+        if !id.is_empty()
+            && id.len() <= 96
+            && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '/' | ':'))
+            && id.contains('-')
+        {
+            push_unique_model(&mut out, id);
+        }
+    }
+    out
+}
+
+/// 从 `~/.codex/config.toml` 与 `~/.codex/models_cache.json` 读取本机 Codex 真实可用模型列表。
+fn read_codex_models(home: &Path) -> Vec<String> {
+    let mut models = Vec::new();
+    // 1. 用户在 ~/.codex/config.toml 中配置的当前默认模型放最前
+    if let Ok(cfg) = std::fs::read_to_string(home.join(".codex/config.toml")) {
+        for line in cfg.lines() {
+            let trimmed = line.trim();
+            if let Some(rest) = trimmed.strip_prefix("model") {
+                let rest = rest.trim_start();
+                if let Some(rhs) = rest.strip_prefix('=') {
+                    let val = rhs.trim().split('#').next().unwrap_or("").trim().trim_matches('"').trim_matches('\'');
+                    push_unique_model(&mut models, val);
+                }
+            }
+        }
+    }
+    // 2. ~/.codex/models_cache.json 里的全量模型列表
+    if let Ok(bytes) = std::fs::read(home.join(".codex/models_cache.json")) {
+        if let Ok(v) = serde_json::from_slice::<Value>(&bytes) {
+            if let Some(arr) = v.get("models").and_then(Value::as_array) {
+                for item in arr {
+                    let slug = item
+                        .get("slug")
+                        .and_then(Value::as_str)
+                        .or_else(|| item.get("id").and_then(Value::as_str))
+                        .or_else(|| item.get("name").and_then(Value::as_str));
+                    if let Some(s) = slug {
+                        push_unique_model(&mut models, s);
+                    }
+                }
+            }
+        }
+    }
+    if models.is_empty() {
+        for fallback in ["gpt-5.4", "gpt-5.3-codex", "gpt-5.2-codex", "o3"] {
+            push_unique_model(&mut models, fallback);
+        }
+    }
+    models
+}
+
+fn read_claude_models(home: &Path) -> Vec<String> {
+    let mut models = Vec::new();
+    if let Ok(bytes) = std::fs::read(home.join(".claude/settings.json")) {
+        if let Ok(v) = serde_json::from_slice::<Value>(&bytes) {
+            for ptr in ["/model", "/env/ANTHROPIC_MODEL", "/defaultModel"] {
+                if let Some(m) = v.pointer(ptr).and_then(Value::as_str) {
+                    push_unique_model(&mut models, m);
+                }
+            }
+            if let Some(arr) = v.get("availableModels").and_then(Value::as_array) {
+                for item in arr {
+                    if let Some(s) = item.as_str() {
+                        push_unique_model(&mut models, s);
+                    }
+                }
+            }
+        }
+    }
+    for fallback in ["claude-sonnet-4-5", "claude-opus-4-5", "claude-haiku-4-5", "sonnet", "opus"] {
+        push_unique_model(&mut models, fallback);
+    }
+    models
+}
+
+fn read_gemini_models(home: &Path) -> Vec<String> {
+    let mut models = Vec::new();
+    if let Ok(bytes) = std::fs::read(home.join(".gemini/settings.json")) {
+        if let Ok(v) = serde_json::from_slice::<Value>(&bytes) {
+            for ptr in ["/model/name", "/model", "/selectedModel"] {
+                if let Some(m) = v.pointer(ptr).and_then(Value::as_str) {
+                    push_unique_model(&mut models, m);
+                }
+            }
+        }
+    }
+    for fallback in ["gemini-2.5-pro", "gemini-2.5-flash"] {
+        push_unique_model(&mut models, fallback);
+    }
+    models
 }
 
 fn read_qwen_models(home: &Path) -> Vec<String> {
@@ -433,7 +583,7 @@ fn build_base_registry(routes: &AcpRoutesConfig) -> Vec<LocalAcpAgent> {
             protocol: "codex-exec",
             vision: true,
             image_gen: true,
-            models: vec!["default".into(), "gpt-5".into(), "o4-mini".into()],
+            models: read_codex_models(&home),
             note: "OpenAI Codex CLI（原生支持 --image 多帧视觉拉片与内置图像生成）",
             website: "https://github.com/openai/codex",
         },
@@ -444,7 +594,7 @@ fn build_base_registry(routes: &AcpRoutesConfig) -> Vec<LocalAcpAgent> {
             protocol: "claude-print",
             vision: true,
             image_gen: false,
-            models: vec!["default".into(), "sonnet".into(), "opus".into(), "haiku".into()],
+            models: read_claude_models(&home),
             note: "Anthropic Claude Code CLI（非交互管道与关键帧目录读取）",
             website: "https://docs.anthropic.com/en/docs/claude-code",
         },
@@ -455,7 +605,7 @@ fn build_base_registry(routes: &AcpRoutesConfig) -> Vec<LocalAcpAgent> {
             protocol: "gemini-print",
             vision: true,
             image_gen: false,
-            models: vec!["default".into(), "gemini-2.5-pro".into(), "gemini-2.5-flash".into()],
+            models: read_gemini_models(&home),
             note: "Google Gemini CLI（原生多模态视频帧与长字幕理解）",
             website: "https://github.com/google-gemini/gemini-cli",
         },
@@ -650,6 +800,8 @@ pub async fn inspect_agent(core: &Core, agent_id: &str) -> Result<LocalAcpAgent>
         // 2. 登录态与专属能力探测
         match aid.as_str() {
             "codex" => {
+                let home = crate::util::home_dir();
+                let mut found = read_codex_models(&home);
                 if let Some((ok, out, err)) = run_quick_capture(&aid, &bin_path, &["login", "status"], 2800).await {
                     let combined = format!("{out}\n{err}").to_ascii_lowercase();
                     if combined.contains("not logged in") || combined.contains("logged out") {
@@ -675,16 +827,19 @@ pub async fn inspect_agent(core: &Core, agent_id: &str) -> Result<LocalAcpAgent>
                     if ok {
                         for line in out.lines() {
                             let tok = line.split_whitespace().next().unwrap_or("").trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '-' && c != '.');
-                            if (tok.starts_with("gpt-") || tok.starts_with("o3") || tok.starts_with("o4") || tok.starts_with("codex-"))
-                                && !agent.models.iter().any(|m| m == tok)
-                            {
-                                agent.models.push(tok.to_string());
+                            if tok.starts_with("gpt-") || tok.starts_with("o3") || tok.starts_with("o4") || tok.starts_with("codex-") {
+                                push_unique_model(&mut found, tok);
                             }
                         }
                     }
                 }
+                if !found.is_empty() {
+                    agent.models = found;
+                }
             }
             "claude" => {
+                let home = crate::util::home_dir();
+                agent.models = read_claude_models(&home);
                 if let Some((ok, out, err)) = run_quick_capture(&aid, &bin_path, &["auth", "status"], 3000).await {
                     let combined = format!("{out}\n{err}");
                     let low = combined.to_ascii_lowercase();
@@ -698,6 +853,61 @@ pub async fn inspect_agent(core: &Core, agent_id: &str) -> Result<LocalAcpAgent>
                         agent.auth = "signed-out".into();
                     } else if ok || low.contains("logged in") {
                         agent.auth = "signed-in".into();
+                    }
+                }
+            }
+            "gemini" => {
+                let home = crate::util::home_dir();
+                agent.models = read_gemini_models(&home);
+                if agent.version.is_some() {
+                    agent.auth = "ready".into();
+                }
+            }
+            "qwen" => {
+                let home = crate::util::home_dir();
+                agent.models = read_qwen_models(&home);
+                if agent.version.is_some() {
+                    agent.auth = "ready".into();
+                }
+            }
+            "opencode" => {
+                if let Some((ok, out, _)) = run_quick_capture(&aid, &bin_path, &["models"], 3500).await {
+                    if ok {
+                        let mut found = Vec::new();
+                        for line in out.lines() {
+                            let clean = crate::ai_studio::strip_ansi(line);
+                            let tok = clean.trim().split_whitespace().next().unwrap_or("");
+                            if tok.contains('/') || tok.contains('-') {
+                                push_unique_model(&mut found, tok);
+                            }
+                        }
+                        if !found.is_empty() {
+                            agent.models = found;
+                        }
+                    }
+                }
+                if agent.version.is_some() {
+                    agent.auth = "ready".into();
+                }
+            }
+            "agy" => {
+                // agy 原生提供 `agy models` 实时拉取当前账号可用全量模型（最快最准）
+                if let Some((ok, out, _)) = run_quick_capture(&aid, &bin_path, &["models"], 6500).await {
+                    let found = parse_agy_models_output(&out);
+                    if ok && !found.is_empty() {
+                        agent.auth = "signed-in".into();
+                        agent.models = found;
+                    }
+                }
+                if agent.models.len() <= 4 {
+                    let probe_dir = work_dir.join(format!("ai-acp-inspect-{}", crate::util::now_ms()));
+                    let _ = tokio::fs::create_dir_all(&probe_dir).await;
+                    let _scratch = crate::tasks::Scratch::new(&probe_dir);
+                    if let Ok(discovered_models) = probe_acp_stdio_handshake(&aid, &bin_path, &custom_args, &probe_dir).await {
+                        agent.auth = "signed-in".into();
+                        for m in discovered_models {
+                            push_unique_model(&mut agent.models, &m);
+                        }
                     }
                 }
             }
@@ -2476,7 +2686,27 @@ pub fn open_terminal_login(core: &Core, agent_id: &str) -> Result<Value> {
         return Ok(json!({ "command": login_cmd, "launched": true }));
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    {
+        let home = crate::util::home_dir();
+        let path_env = build_child_path_env(resolved.as_deref(), &home).to_string_lossy().to_string();
+        let script_path = std::env::temp_dir().join(format!("sdown-acp-login-{}.cmd", ag.id));
+        let script = format!(
+            "@echo off\r\nchcp 65001 >nul\r\nset \"PATH={}\"\r\necho ========================================\r\necho   sdown · 登录 {}\r\necho ========================================\r\necho.\r\n{}\r\necho.\r\necho 登录完成后请切回 sdown 点击「检测状态」。\r\npause\r\n",
+            path_env.replace('%', "%%"),
+            ag.label,
+            login_cmd
+        );
+        std::fs::write(&script_path, script.as_bytes())?;
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "sdown AI Login", "cmd", "/K"])
+            .arg(&script_path)
+            .spawn()
+            .context("无法拉起 Windows 命令行窗口")?;
+        return Ok(json!({ "command": login_cmd, "launched": true }));
+    }
+
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         Ok(json!({ "command": login_cmd, "launched": false }))
     }
@@ -3536,5 +3766,14 @@ for raw in sys.stdin:
                 .unwrap();
             assert_eq!(vis_out, "[00:12] VISION_OK");
         }
+    }
+
+    #[test]
+    fn parse_agy_models_output_extracts_ids_cleanly() {
+        let raw = "Fetching available models...\ngemini-4-neon-high\tGemini 4 Neon (High)\nclaude-sonnet-5-5-medium\tClaude Sonnet 5.5 (Medium)\ngemini-4-neon-high\tDuplicate\ndefault\tDefault\n";
+        assert_eq!(
+            parse_agy_models_output(raw),
+            vec!["gemini-4-neon-high", "claude-sonnet-5-5-medium"]
+        );
     }
 }

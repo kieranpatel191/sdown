@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "sdown",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "identifier": "app.sdown.desktop",
   "build": {
     "frontendDist": "../dist",
@@ -61,6 +61,21 @@
       "gen/infoplist/es.lproj/InfoPlist.strings": "es.lproj/InfoPlist.strings",
       "gen/infoplist/fr.lproj/InfoPlist.strings": "fr.lproj/InfoPlist.strings",
       "gen/infoplist/de.lproj/InfoPlist.strings": "de.lproj/InfoPlist.strings"
+    },
+    "macOS": {
+      "minimumSystemVersion": "12.0"
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEY4MEM3MkYxQkFDRkFGQkMKUldTOHI4KzY4WElNK0xLVjVHK0VQekwzamh0Z0RXeklOMmFKZGVxZ2RPaFF2WlZtaTdEVC9VUDcK",
+      "endpoints": [
+        "https://sdown.sopc.club/updater/latest.json"
+      ],
+      "requireSignedVersion": true,
+      "windows": {
+        "installMode": "passive"
+      }
     }
   }
 }

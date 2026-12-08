@@ -204,8 +204,6 @@ pub fn start_native_file_drag(window: tauri::WebviewWindow, paths: Vec<String>) 
 #[tauri::command]
 pub fn library_save_cues(st: State<'_, App>, id: i64, cues: Vec<Cue>) -> R<Value> {
     st.core.lib.set_cues(id, &cues).map_err(e)?;
-    let joined = cues.iter().map(|c| c.text.as_str()).collect::<Vec<_>>().join(" ");
-    st.core.lib.set_transcript(id, &joined).map_err(e)?;
     st.core.emit_library();
     Ok(json!({ "saved": cues.len() }))
 }
@@ -224,8 +222,6 @@ pub async fn task_burn_ass(
     if let Some(ref list) = cues {
         if !list.is_empty() {
             core.lib.set_cues(id, list).map_err(e)?;
-            let joined = list.iter().map(|c| c.text.as_str()).collect::<Vec<_>>().join(" ");
-            core.lib.set_transcript(id, &joined).map_err(e)?;
             core.emit_library();
         }
     }
@@ -657,7 +653,9 @@ pub fn start_idle_indexer(app: AppHandle, core: Core) {
         loop {
             tokio::time::sleep(Duration::from_secs(5)).await;
 
-            if !core.settings().idle_auto_index {
+            let settings = core.settings();
+            let auto_mode = settings.subtitle_auto_mode.trim().to_ascii_lowercase();
+            if !settings.idle_auto_index || auto_mode == "off" {
                 continue;
             }
 
@@ -670,81 +668,169 @@ pub fn start_idle_indexer(app: AppHandle, core: Core) {
             let whisper_bin = captae_core::subtitle::whisper_available(&core.toolbox()).await;
             let ready_models = core.whisper_models();
             let whisper_ready = whisper_bin && !ready_models.is_empty();
+            let media_assets = all_media_assets(&core);
 
-            let candidate = all_media_assets(&core).into_iter().find(|a| {
+            // 阶段 1：优先为尚无台词的音视频提取原声字幕（静默写库、不往视频目录乱丢 .srt 文件）
+            let candidate = media_assets.iter().find(|a| {
                 !a.has_transcript
                     && core.lib.cache_get(a.id, "idle_idx_done").ok().flatten().is_none()
                     && (!a.url.is_empty() || !a.page.is_empty() || whisper_ready)
             });
 
-            let Some(a) = candidate else {
-                continue;
-            };
+            if let Some(a) = candidate {
+                // 只有在本地 Whisper 也已就绪或成功抽到字幕时才永久标记，避免装完模型后历史视频被死锁跳过
+                if whisper_ready {
+                    let _ = core.lib.cache_set(a.id, "idle_idx_done", "1");
+                }
 
-            // 先标记已尝试，防止纯音乐/无声视频无限重试
-            let _ = core.lib.cache_set(a.id, "idle_idx_done", "1");
+                {
+                    let mut st = IDLE_STATE.lock().unwrap();
+                    st.running_id = Some(a.id);
+                    st.running_title = Some(a.title.clone());
+                }
+                let _ = app.emit("sdown://index-progress", build_idle_index_payload(&core));
 
-            {
-                let mut st = IDLE_STATE.lock().unwrap();
-                st.running_id = Some(a.id);
-                st.running_title = Some(a.title.clone());
-            }
-            let _ = app.emit("sdown://index-progress", build_idle_index_payload(&core));
-
-            let url = if !a.page.is_empty() {
-                a.page.clone()
-            } else {
-                a.url.clone()
-            };
-
-            let res = if whisper_ready {
-                let pref = core.settings().whisper_model;
-                let model = if core.whisper_model_ready(&pref) {
-                    Some(pref)
+                let url = if !a.page.is_empty() {
+                    a.page.clone()
                 } else {
-                    ready_models.first().cloned()
+                    a.url.clone()
                 };
-                captae_core::subtitle::run(
-                    &core,
-                    a.id,
-                    &url,
-                    &a.path,
-                    &SubOpts {
-                        source: Source::Auto,
-                        format: "srt".into(),
-                        model,
-                        ..Default::default()
-                    },
-                    |_| {},
-                )
-                .await
-            } else {
-                // 没有安装本地 Whisper 模型时仅走平台极速字幕，避免后台静默拉取数百 MB 模型
-                captae_core::subtitle::run(
-                    &core,
-                    a.id,
-                    &url,
-                    &a.path,
-                    &SubOpts {
-                        source: Source::Platform,
-                        format: "srt".into(),
-                        ..Default::default()
-                    },
-                    |_| {},
-                )
-                .await
-            };
 
-            {
-                let mut st = IDLE_STATE.lock().unwrap();
-                st.running_id = None;
-                st.running_title = None;
+                let res = if whisper_ready {
+                    let pref = settings.whisper_model.clone();
+                    let model = if core.whisper_model_ready(&pref) {
+                        Some(pref)
+                    } else {
+                        ready_models.first().cloned()
+                    };
+                    captae_core::subtitle::run(
+                        &core,
+                        a.id,
+                        &url,
+                        &a.path,
+                        &SubOpts {
+                            source: Source::Auto,
+                            format: "srt".into(),
+                            model,
+                            write_file: false,
+                            ..Default::default()
+                        },
+                        |_| {},
+                    )
+                    .await
+                } else {
+                    // 没有安装本地 Whisper 模型时仅走平台极速字幕，避免后台静默拉取数百 MB 模型
+                    captae_core::subtitle::run(
+                        &core,
+                        a.id,
+                        &url,
+                        &a.path,
+                        &SubOpts {
+                            source: Source::Platform,
+                            format: "srt".into(),
+                            write_file: false,
+                            ..Default::default()
+                        },
+                        |_| {},
+                    )
+                    .await
+                };
+
+                if res.is_ok() {
+                    let _ = core.lib.cache_set(a.id, "idle_idx_done", "1");
+                    core.emit_library();
+                } else if !whisper_ready {
+                    // 无 Whisper 时若平台没字幕，记为临时跳过，等用户下载 Whisper 模型后自动清除
+                    let _ = core.lib.cache_set(a.id, "idle_idx_done", "no_whisper");
+                }
+
+                {
+                    let mut st = IDLE_STATE.lock().unwrap();
+                    st.running_id = None;
+                    st.running_title = None;
+                }
+                let _ = app.emit("sdown://index-progress", build_idle_index_payload(&core));
+                continue;
             }
 
-            if res.is_ok() {
-                core.emit_library();
+            // 阶段 2：当策略为「自动中英双语」且已具备翻译引擎（内置离线小模型 / 云端 API / ACP）时，
+            // 在空闲时自动为缺少中文或英文轨的视频静默补全双向中英双语（与 Whisper 严格错峰串行）
+            if auto_mode == "bilingual" && captae_core::subtitle::translation_ready(&core) {
+                let now_ms = captae_core::util::now_ms();
+                let bi_candidate = media_assets.iter().find(|a| {
+                    if !a.has_transcript {
+                        return false;
+                    }
+                    if core.lib.cache_get(a.id, "idle_bi_done").ok().flatten().is_some() {
+                        return false;
+                    }
+                    // 临时网络/限流失败冷却 20 分钟后再试，避免永久跳过或死循环重试
+                    if let Ok(Some((_, at))) = core.lib.cache_get(a.id, "idle_bi_err") {
+                        if now_ms.saturating_sub(at) < 20 * 60 * 1000 {
+                            return false;
+                        }
+                    }
+                    let Ok(cues) = core.lib.get_cues(a.id) else {
+                        return false;
+                    };
+                    if cues.is_empty() {
+                        return false;
+                    }
+                    let has_zh = cues.iter().filter(|c| c.zh.as_deref().is_some_and(|s| !s.trim().is_empty())).count();
+                    let has_en = cues.iter().filter(|c| c.en.as_deref().is_some_and(|s| !s.trim().is_empty())).count();
+                    let hint = cues.iter().find_map(|c| c.lang.as_deref());
+                    let src_lang = captae_core::subtitle::detect_cues_language(&cues, hint);
+                    if src_lang == "zh" {
+                        has_en * 2 < cues.len()
+                    } else {
+                        has_zh * 2 < cues.len()
+                    }
+                });
+
+                if let Some(a) = bi_candidate {
+                    {
+                        let mut st = IDLE_STATE.lock().unwrap();
+                        st.running_id = Some(a.id);
+                        st.running_title = Some(format!("双语补全 · {}", a.title));
+                    }
+                    let _ = app.emit("sdown://index-progress", build_idle_index_payload(&core));
+
+                    let res = captae_core::subtitle::translate_existing_cues(&core, a.id, "auto", |_| {}).await;
+                    match res {
+                        Ok(_) => {
+                            let _ = core.lib.cache_set(a.id, "idle_bi_done", "1");
+                            if core.settings().subtitle_auto_embed_mp4 && a.kind == "video" {
+                                let ext = std::path::Path::new(&a.path)
+                                    .extension()
+                                    .map(|e| e.to_string_lossy().to_ascii_lowercase())
+                                    .unwrap_or_default();
+                                if matches!(ext.as_str(), "mp4" | "m4v" | "mov" | "mkv") {
+                                    match captae_core::subtitle::embed_into_video(&core, a.id, true, |_| {}).await {
+                                        Ok(_) => {
+                                            let _ = core.lib.cache_set(a.id, "idle_embed_done", "1");
+                                        }
+                                        Err(err) => {
+                                            tracing::warn!("自动无损写入软字幕失败（{}）：{err:#}", a.title);
+                                        }
+                                    }
+                                }
+                            }
+                            core.emit_library();
+                        }
+                        Err(err) => {
+                            tracing::warn!("后台双语补全失败（{}）：{err:#}", a.title);
+                            let _ = core.lib.cache_set(a.id, "idle_bi_err", "1");
+                        }
+                    }
+
+                    {
+                        let mut st = IDLE_STATE.lock().unwrap();
+                        st.running_id = None;
+                        st.running_title = None;
+                    }
+                    let _ = app.emit("sdown://index-progress", build_idle_index_payload(&core));
+                }
             }
-            let _ = app.emit("sdown://index-progress", build_idle_index_payload(&core));
         }
     });
 }

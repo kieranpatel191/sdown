@@ -3,9 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>sdown v0.3.0 · 把全世界都down下来 — 最易用的视频下载工具</title>
-<link rel="icon" type="image/svg+xml" href="assets/sdown-icon.svg">
-<link rel="icon" type="image/png" href="assets/sdown-icon-128.png">
+<title>sdown v0.4.0 · 把全世界都down下来 — 最易用的视频下载工具</title>
+<link rel="icon" type="image/png" href="assets/sdown-icon-128.png?v=031-b1">
+<link rel="apple-touch-icon" href="assets/sdown-icon.png?v=031-b1">
+<link rel="icon" type="image/svg+xml" href="assets/sdown-icon.svg?v=031-b1">
 <!-- GZ:FONTS:START · 字体由 guizang-design 字体清单生成；需要把字体内置进 HTML 时用 gz-fonts.mjs embed（卡片 skill 的 render.mjs 会自动内置） -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -1725,7 +1726,7 @@
   <div class="canvas-card nav-safe-bottom">
     <canvas class="ascii-bg" aria-hidden="true"></canvas>
     <div class="chrome-min">
-      <div class="l">SDOWN v0.3.0 · PRODUCT LAUNCH DECK</div>
+      <div class="l">SDOWN v0.4.0 · PRODUCT LAUNCH DECK</div>
       <div class="r"><a class="deck-home-link" href="./">返回官网 SDOWN.SOPC.CLUB</a> &nbsp;·&nbsp; 01 / 10</div>
     </div>
 
@@ -1735,7 +1736,7 @@
       <h1 data-anim="title" style="align-self:center;font-family:var(--sans),var(--sans-zh);font-weight:200;font-size:min(7.2vw,12.4vh);line-height:1.08;letter-spacing:-.025em;color:var(--accent-on)">把全世界都down下来<br><span style="font-weight:400;font-size:.52em;letter-spacing:-.01em">— 最易用的视频下载工具。</span></h1>
 
       <div data-anim="bottom" style="display:grid;grid-template-rows:auto auto;gap:1.8vh;border-top:1px solid rgba(var(--accent-on-rgb),.24);padding-top:2vh">
-        <div data-anim="lead" class="lead" style="max-width:56ch;color:rgba(var(--accent-on-rgb),.88)">1500+ 站点与微信视频号/小红书原生解流 · Metal Whisper 静默建库 · 16:9 双语字幕硬件压制 · 本机 ACP 三模态 7 角色 AI 拉片。</div>
+        <div data-anim="lead" class="lead" style="max-width:56ch;color:rgba(var(--accent-on-rgb),.88)">1500+ 站点与视频号/小红书实况图集 · 区间直下与 B 站 567 修复 · Metal Whisper + 离线小模型 4 轨字幕封装 · AI 自动归类、7 角色拉片与 VPS 一键更新。</div>
         <div style="display:flex;justify-content:space-between;align-items:end">
           <div class="t-meta" style="color:rgba(var(--accent-on-rgb),.68)">SKY · SOPC · MACOS APPLE SILICON · AGPL-3.0</div>
           <div class="t-meta" style="color:rgba(var(--accent-on-rgb),.68)">→ SWIPE / ARROW KEYS · P 演讲模式</div>
@@ -1765,7 +1766,7 @@
       <div class="half b-grey" style="padding:5.6vh 3.8vw 8vh;justify-content:space-between">
         <div class="chrome-min" style="margin-bottom:0">
           <div class="l">THREE BROKEN LINKS</div>
-          <div class="r">SDOWN v0.3.0</div>
+          <div class="r">SDOWN v0.4.0</div>
         </div>
         <div style="display:flex;flex-direction:column;gap:3.4vh">
           <div style="border-top:2px solid var(--ink);padding-top:2vh">
@@ -1803,33 +1804,33 @@
     <div class="sub-grid-3-2" style="margin-top:4vh">
       <article class="sub-card">
         <span class="nb-corner">01</span>
-        <div class="ttl">小红书无水印全能解流</div>
-        <p class="desc">提取 originVideoKey 无水印原片、图集原图与 Live Photo 动态视频流，HTTP 直连与隐藏 WebView 双路径防风控。</p>
+        <div class="ttl">小红书 / 抖音 Apple 实况照片</div>
+        <p class="desc">提取无水印原片、图集原图与 Live Photo 实况流，自动注入 Apple MakerNote + QuickTime UUID，拖入苹果「照片」直接动起来。</p>
       </article>
       <article class="sub-card accent">
         <span class="nb-corner">02</span>
         <div class="ttl">视频号纯 Rust ISAAC-64</div>
-        <p class="desc">零外部依赖、零 WASM，毫秒级解密前 128 KB 加密视频头，下载完成自动解密并入本地素材库。</p>
+        <p class="desc">零外部依赖、零云中转，选择性 HTTPS 捕获代理毫秒解密前 128 KB 加密头，兼容 Clash/Surge 且退出必还原。</p>
       </article>
       <article class="sub-card">
         <span class="nb-corner">03</span>
-        <div class="ttl">选择性 HTTPS 捕获代理</div>
-        <p class="desc">仅拦截视频号域名，其余流量原生 TCP 透传；兼容 Clash/Surge 链式上游，退出时无条件还原系统代理。</p>
+        <div class="ttl">「只下一段」区间直下</div>
+        <p class="desc">支持起止时间按需截取长视频（快切 / 精确帧），切片带独立 clip 标记不污染整片去重，桌面 / CLI / MCP 全打通。</p>
       </article>
       <article class="sub-card">
         <span class="nb-corner">04</span>
-        <div class="ttl">抖音图集与口令自动清洗</div>
-        <p class="desc">支持整段中文 App 分享口令直接粘贴，自动提取有效链接，同步覆盖高清无水印视频与 /note/ 实况图集。</p>
+        <div class="ttl">B 站 567 修复 &amp; 浏览器登录回传</div>
+        <p class="desc">B 站自动分块原生传输告别 567 报错；支持在常用浏览器完成通行密钥登录，插件安全回传 Cookie 并带失败回滚。</p>
       </article>
       <article class="sub-card">
         <span class="nb-corner">05</span>
-        <div class="ttl">?t= 时间戳 60 秒快切</div>
-        <p class="desc">粘贴带时间戳的 YouTube 或 B 站链接即可只截取目标片段入库，大幅减少冗长原片占用的磁盘空间。</p>
+        <div class="ttl">应用内一键更新推送</div>
+        <p class="desc">sdown.sopc.club/updater/latest.json 自动检测与 minisign 公钥验签，重启前挂起任务并释放离线模型，升级后续传。</p>
       </article>
       <article class="sub-card ink">
         <span class="nb-corner">06</span>
-        <div class="ttl">9 大底层引擎全封装</div>
-        <p class="desc">内置 yt-dlp、deno、ffmpeg、ffprobe、Metal whisper-cli、BBDown、N_m3u8DL-RE、gallery-dl 与 sdown CLI。</p>
+        <div class="ttl">11 大底层引擎全封装</div>
+        <p class="desc">内置 yt-dlp、deno、ffmpeg、ffprobe、Metal whisper-cli、llama-server Metal、BBDown、N_m3u8DL-RE、gallery-dl、aria2 与 sdown CLI。</p>
       </article>
     </div>
   </div>
@@ -1929,14 +1930,14 @@
       <div class="vrule"></div>
 
       <div class="col accent">
-        <div class="col-tag"><span class="num">SDOWN</span><span>双语字幕闭环工作台</span></div>
-        <h3 class="col-ttl">直拖定位 · 硬件直压</h3>
-        <p class="col-desc">把时间轴编辑、双语排版与 Apple VideoToolbox 硬件压制整合进同一块 16:9 实时监视器。</p>
+        <div class="col-tag"><span class="num">SDOWN</span><span>4 轨离线翻译 · 无损封装 &amp; 硬件直压</span></div>
+        <h3 class="col-ttl">离线小模型 · 一体封装 · 直拖硬压</h3>
+        <p class="col-desc">内置 Metal <code>llama-server</code> 一键拉取 16GB Mac 流畅运行的离线翻译小模型，同时支持零重编码 MP4 无损封装与 16:9 硬件直压。</p>
         <ul class="col-list">
-          <li>450ms 防抖自动回写 SQLite，同步刷新 FTS5 台词库</li>
-          <li>16:9 监视器直接拖拽字幕垂直高度，4 套电影 ASS 预设</li>
-          <li>Apple VideoToolbox 硬件直压 1080p MP4（自动回退 libx264）</li>
-          <li>支持 <code>get_cues → save_cues → burn_ass</code> 全自动 MCP 闭环</li>
+          <li>全自动生成原声 / 中文 / 英文 / 双语 4 轨字幕，450ms 回写 FTS5</li>
+          <li>一键零重编码无损软封装进单一 MP4，告别散落外挂 <code>.srt</code></li>
+          <li>16:9 监视器直拖字幕高度 + 自动匹配中文字体 + VideoToolbox 硬件直压</li>
+          <li>支持 <code>get_cues → save_cues → embed_subtitles / burn_ass</code> 全自动 MCP 闭环</li>
         </ul>
       </div>
     </div>
@@ -1958,10 +1959,10 @@
 
     <div class="stack-row" style="margin-top:4.5vh">
       <div class="stack-block b-grey">
-        <div class="layer-nb">MODALITY 01 · TEXT</div>
-        <div class="layer-ttl">文本推理路由</div>
-        <p class="layer-desc">承担双语字幕润色、剧本潜台词译码、爆款脚本文案与深度长文整理。直接复用本机 Codex、Claude Code、DeepSeek Harness、Gemini CLI 或 Antigravity。</p>
-        <div class="layer-tag">STDIO ACP · CLI PIPE · ZERO EXTRA API COST</div>
+        <div class="layer-nb">MODALITY 01 · TEXT + OFFLINE</div>
+        <div class="layer-ttl">文本推理 &amp; 离线小模型兜底</div>
+        <p class="layer-desc">承担双语字幕翻译、素材库 AI 自动归类与长文整理。按「本机 ACP（Codex/Claude/Antigravity）→ 云端/Ollama API → 内置离线 Metal llama-server」三层自动级联，零 API 费离线也能跑。</p>
+        <div class="layer-tag">STDIO ACP · OFFLINE METAL LLM · ZERO EXTRA API COST</div>
       </div>
 
       <div class="stack-block b-accent">
@@ -2072,7 +2073,7 @@
 <section class="slide dark" data-layout="S19" data-animate="four-cards" data-slide-id="mcp-bridge">
   <div class="canvas-card nav-safe-bottom">
     <div class="chrome-min tight">
-      <div class="l">07 · AGENT PROTOCOL · 18 CLI + 19 MCP TOOLS</div>
+      <div class="l">07 · AGENT PROTOCOL · 18 CLI + 22 MCP TOOLS</div>
       <div class="r">08 / 10</div>
     </div>
 
@@ -2083,14 +2084,14 @@
 
     <div data-anim="up" style="display:grid;grid-template-columns:repeat(4,1fr);gap:1.8vw;flex:1;align-items:stretch">
       <div style="border-top:1px solid rgba(var(--paper-rgb),.32);padding-top:2vh;display:flex;flex-direction:column;gap:1.8vh">
-        <div class="t-meta">— 01 / ACQUISITION (4)</div>
-        <h3 class="t-h-prod">抓取与素材库</h3>
-        <p class="t-body-sm">download、import_media、library_query、library_add_tag。先搜再下，支持播放列表选集与直播录制。</p>
+        <div class="t-meta">— 01 / ACQUISITION &amp; SORT (6)</div>
+        <h3 class="t-h-prod">抓取、切片与归类</h3>
+        <p class="t-body-sm">download(--section)、import_media、library_query、library_categories、library_set_category、library_add_tag。</p>
       </div>
       <div style="border-top:1px solid rgba(var(--paper-rgb),.32);padding-top:2vh;display:flex;flex-direction:column;gap:1.8vh">
-        <div class="t-meta">— 02 / SUBTITLES (5)</div>
-        <h3 class="t-h-prod">台词与双语硬压</h3>
-        <p class="t-body-sm">subtitle、search_cues、get_cues、save_cues、burn_ass。让 Agent 精校译文后自动硬件直压成片。</p>
+        <div class="t-meta">— 02 / SUBTITLES &amp; MUX (6)</div>
+        <h3 class="t-h-prod">台词、无损封装与硬压</h3>
+        <p class="t-body-sm">subtitle、search_cues、get_cues、save_cues、embed_subtitles、burn_ass。支持离线翻译后无损封装 MP4 或硬件直压。</p>
       </div>
       <div style="border-top:3px solid var(--accent-ink-inverse);padding-top:2vh;display:flex;flex-direction:column;gap:1.8vh">
         <div class="t-meta" style="color:var(--accent-ink-inverse)">— 03 / AI STUDIO (5)</div>
@@ -2115,7 +2116,7 @@
 <section class="slide light" data-layout="S20" data-animate="stacked-ledger" data-slide-id="specs-ledger">
   <div class="canvas-card nav-safe-bottom">
     <div class="chrome-min tight">
-      <div class="l">08 · ARCHITECTURE LEDGER · RELEASE v0.3.0</div>
+      <div class="l">08 · ARCHITECTURE LEDGER · RELEASE v0.4.0</div>
       <div class="r">09 / 10</div>
     </div>
 
@@ -2126,14 +2127,14 @@
           <div class="t-h-prod" style="margin-bottom:.4vh">支持站点与国内原生解流</div>
           <div class="t-body-sm">YouTube / B 站 / 小红书无水印视频与实况图集 / 微信视频号 ISAAC-64 / 抖音 / M3U8</div>
         </div>
-        <div class="ledger-icon t-meta">9 ENGINES</div>
+        <div class="ledger-icon t-meta">11 ENGINES</div>
       </div>
 
       <div class="ledger-row" style="display:grid;grid-template-columns:16vw 1fr auto;gap:2vw;align-items:center;padding:2vh 0;border-bottom:1px solid var(--line)">
-        <div class="ledger-num" style="font-family:var(--sans);font-weight:200;font-size:min(6.4vw,10.8vh);line-height:.9;letter-spacing:-.04em;font-variant-numeric:tabular-nums">18 / 19</div>
+        <div class="ledger-num" style="font-family:var(--sans);font-weight:200;font-size:min(6.4vw,10.8vh);line-height:.9;letter-spacing:-.04em;font-variant-numeric:tabular-nums">18 / 22</div>
         <div class="ledger-label">
-          <div class="t-h-prod" style="margin-bottom:.4vh">18 条命令行 + 19 个 MCP 工具</div>
-          <div class="t-body-sm">Claude Code / Codex / Cursor / Antigravity 开箱直连，桌面端实时可见调用日志</div>
+          <div class="t-h-prod" style="margin-bottom:.4vh">18 条命令行 + 22 个 MCP 工具</div>
+          <div class="t-body-sm">含区间直下 --section、AI 主题分类与零重编码无损 MP4 封装，桌面端实时可见调用日志</div>
         </div>
         <div class="ledger-icon t-meta">JSON-RPC 2.0</div>
       </div>
@@ -2141,8 +2142,8 @@
       <div class="ledger-row" style="display:grid;grid-template-columns:16vw 1fr auto;gap:2vw;align-items:center;padding:2vh 0;border-bottom:1px solid var(--line)">
         <div class="ledger-num" style="font-family:var(--sans);font-weight:200;font-size:min(6.4vw,10.8vh);line-height:.9;letter-spacing:-.04em;color:var(--accent-display);font-variant-numeric:tabular-nums">7 + 3</div>
         <div class="ledger-label">
-          <div class="t-h-prod" style="margin-bottom:.4vh">7 大大师拉片角色 + 3 模态独立路由</div>
-          <div class="t-body-sm">文本 / 多帧视觉 / 概念生图自由编排，直连本机 CLI 订阅零额外 API 费</div>
+          <div class="t-h-prod" style="margin-bottom:.4vh">7 大大师拉片角色 + 3 模态路由 + 离线 Metal 小模型</div>
+          <div class="t-body-sm">文本 / 多帧视觉 / 概念生图自由编排，直连本机 CLI 订阅或内置离线 llama-server 零额外 API 费</div>
         </div>
         <div class="ledger-icon t-meta" style="color:var(--accent-ink)">LOCAL ACP</div>
       </div>
@@ -2150,8 +2151,8 @@
       <div class="ledger-row" style="display:grid;grid-template-columns:16vw 1fr auto;gap:2vw;align-items:center;padding:2vh 0;border-bottom:2px solid var(--ink)">
         <div class="ledger-num" style="font-family:var(--sans);font-weight:200;font-size:min(6.4vw,10.8vh);line-height:.9;letter-spacing:-.04em;font-variant-numeric:tabular-nums">100%</div>
         <div class="ledger-label">
-          <div class="t-h-prod" style="margin-bottom:.4vh">本地私有化与 Apple 硬件加速</div>
-          <div class="t-body-sm">Metal Whisper + VideoToolbox 硬压 + SQLite FTS5 + Developer ID 正式签名 + AGPL-3.0 开源</div>
+          <div class="t-h-prod" style="margin-bottom:.4vh">本地私有化、Apple 双公证与 VPS 签名一键更新</div>
+          <div class="t-body-sm">Metal Whisper + llama-server + VideoToolbox 硬压 + minisign 应用内更新 + AGPL-3.0 开源</div>
         </div>
         <div class="ledger-icon t-meta">MACOS ARM64</div>
       </div>
@@ -2167,7 +2168,7 @@
         <canvas class="ascii-bg" aria-hidden="true"></canvas>
         <div class="chrome-min" style="margin-bottom:0;position:relative;z-index:1">
           <div class="l">10 / 10</div>
-          <div class="r">SDOWN v0.3.0</div>
+          <div class="r">SDOWN v0.4.0</div>
         </div>
 
         <div data-anim="manifesto" style="display:flex;flex-direction:column;gap:2.2vh;position:relative;z-index:1">
@@ -2192,21 +2193,21 @@
           <div style="display:grid;grid-template-columns:auto 1fr;gap:min(2vw,3.556vh) 2vw;align-items:start;padding:2.2vh 0;border-top:1px solid var(--border-subtle)">
             <div style="font-family:var(--sans);font-weight:200;font-size:min(4vw,7vh);line-height:.9;color:var(--text-primary)">01</div>
             <div>
-              <h3 style="font-family:var(--sans),var(--sans-zh);font-weight:500;font-size:max(min(18px,2.5vh),min(1.5vw,2.6vh));line-height:1.25;color:var(--text-primary);margin-bottom:1.8vh">下载即用，零依赖配置</h3>
-              <p style="font-family:var(--sans),var(--sans-zh);font-size:max(min(16px,2.222vh),.92vw);line-height:1.55;color:var(--text-secondary)">安装 sdown-0.3.0-arm64.dmg，内含全部 9 大底层引擎与 Developer ID 正式签名。</p>
+              <h3 style="font-family:var(--sans),var(--sans-zh);font-weight:500;font-size:max(min(18px,2.5vh),min(1.5vw,2.6vh));line-height:1.25;color:var(--text-primary);margin-bottom:1.8vh">下载即用，应用内一键更新</h3>
+              <p style="font-family:var(--sans),var(--sans-zh);font-size:max(min(16px,2.222vh),.92vw);line-height:1.55;color:var(--text-secondary)">安装 sdown-0.4.0-arm64.dmg，内含全部 11 大底层引擎与 Apple 双公证；后续版本支持应用内签名直连自动升级。</p>
             </div>
           </div>
           <div style="display:grid;grid-template-columns:auto 1fr;gap:min(2vw,3.556vh) 2vw;align-items:start;padding:2.2vh 0;border-top:1px solid var(--border-subtle)">
             <div style="font-family:var(--sans);font-weight:200;font-size:min(4vw,7vh);line-height:.9;color:var(--text-primary)">02</div>
             <div>
               <h3 style="font-family:var(--sans),var(--sans-zh);font-weight:500;font-size:max(min(18px,2.5vh),min(1.5vw,2.6vh));line-height:1.25;color:var(--text-primary);margin-bottom:1.8vh">接入本机 AI Agent 与 CLI</h3>
-              <p style="font-family:var(--sans),var(--sans-zh);font-size:max(min(16px,2.222vh),.92vw);line-height:1.55;color:var(--text-secondary)">一行命令挂载 19 个 MCP 工具，并复用本机 Codex / Claude / DeepSeek Harness 订阅跑三模态拉片。</p>
+              <p style="font-family:var(--sans),var(--sans-zh);font-size:max(min(16px,2.222vh),.92vw);line-height:1.55;color:var(--text-secondary)">一行命令挂载 22 个 MCP 工具，并复用本机 ACP 订阅或离线 Metal 小模型跑字幕封装、AI 归类与三模态拉片。</p>
             </div>
           </div>
           <div style="display:grid;grid-template-columns:auto 1fr;gap:min(2vw,3.556vh) 2vw;align-items:start;padding:2.2vh 0;border-top:1px solid var(--border-subtle);border-bottom:2px solid var(--accent)">
             <div style="font-family:var(--sans);font-weight:200;font-size:min(4vw,7vh);line-height:.9;color:var(--accent-ink)">03</div>
             <div>
-              <h3 style="font-family:var(--sans),var(--sans-zh);font-weight:500;font-size:max(min(18px,2.5vh),min(1.5vw,2.6vh));line-height:1.25;color:var(--accent-ink);margin-bottom:1.8vh">立即前往官网获取 v0.3.0</h3>
+              <h3 style="font-family:var(--sans),var(--sans-zh);font-weight:500;font-size:max(min(18px,2.5vh),min(1.5vw,2.6vh));line-height:1.25;color:var(--accent-ink);margin-bottom:1.8vh">立即前往官网获取 v0.4.0</h3>
               <p style="font-family:var(--sans),var(--sans-zh);font-size:max(min(16px,2.222vh),.92vw);line-height:1.55;color:var(--text-secondary)"><a class="deck-home-link" href="./#download" style="color:var(--accent-ink);font-weight:500">返回下载官网 sdown.sopc.club</a> · 获取 DMG、SHA-256 校验与完整开源代码。</p>
             </div>
           </div>
@@ -2226,10 +2227,10 @@
 <script>
 const SPEAKER_NOTES = [
   {
-    id: 'cover', title: 'sdown v0.3.0 封面', section: '开场', minutes: 0.6,
+    id: 'cover', title: 'sdown v0.4.0 封面', section: '开场', minutes: 0.6,
     purpose: '抛出核心定位：下载只是起点，素材从落盘开始工作',
     talk: [
-      '今天发布 sdown v0.3.0，一台本地优先的 macOS 音视频获取与 AI 拉片工作台',
+      '今天发布 sdown v0.4.0，一台本地优先的 macOS 音视频获取与 AI 拉片工作台',
       '一句话概括它解决的问题：不再止步于把视频存进文件夹，而是让每段素材立刻可检索、可双语硬压、可被 AI 拉片调用'
     ],
     transition: '先看为什么现有下载工具会在这里断链', cue: '停顿 2 秒，确认观众看清主标题'
@@ -2295,25 +2296,25 @@ const SPEAKER_NOTES = [
     transition: '不止桌面点选，sdown 也为自动化和 AI Agent 敞开大门', cue: '重点点名 02 导演摄影与 08 工坊'
   },
   {
-    id: 'mcp-bridge', title: '18 条 CLI 与 19 个 MCP 工具', section: '协议桥接', minutes: 1.0,
+    id: 'mcp-bridge', title: '18 条 CLI 与 22 个 MCP 工具', section: '协议桥接', minutes: 1.0,
     purpose: '展示桌面端与 Agent 生态的双向联动',
     talk: [
-      '19 个 MCP 工具覆盖抓取、字幕硬压、AI 拉片生图和剪辑转码四大域',
+      '22 个 MCP 工具覆盖抓取切片、主题归类、字幕无损封装/硬压、AI 拉片生图和剪辑转码四大域',
       '一行 claude mcp add 或 codex mcp add 即可挂载；桌面端开着时，AI 的每一次下载、转写与剪辑都能在界面实时看到进度与调用记录'
     ],
-    transition: '最后用一张规格账单总览 v0.3.0 的核心指标', cue: '提醒底部的一行接入命令'
+    transition: '最后用一张规格账单总览 v0.4.0 的核心指标', cue: '提醒底部的一行接入命令'
   },
   {
-    id: 'specs-ledger', title: 'v0.3.0 核心规格账单', section: '总览', minutes: 0.8,
+    id: 'specs-ledger', title: 'v0.4.0 核心规格账单', section: '总览', minutes: 0.8,
     purpose: '用 4 行硬核数据加深听众记忆锚点',
     talk: [
-      '1500+ 站点与国内原生解流、18 条 CLI 与 19 个 MCP 工具、7 大角色与 3 模态本机路由、100% 本地私有化与 Apple 硬件加速',
-      '全部遵循 AGPL-3.0 开源协议，通过 Developer ID 正式签名'
+      '1500+ 站点与 11 大内置引擎、18 条 CLI 与 22 个 MCP 工具、7 大角色与离线 Metal 小模型、100% 本地私有化与 VPS 签名一键更新',
+      '全部遵循 AGPL-3.0 开源协议，通过 Apple 双公证与 minisign 加密签名'
     ],
     transition: '进入收尾与下载入口', cue: '逐行扫过 4 个大数字'
   },
   {
-    id: 'closing', title: '立即开始使用 sdown v0.3.0', section: '收束', minutes: 0.7,
+    id: 'closing', title: '立即开始使用 sdown v0.4.0', section: '收束', minutes: 0.7,
     purpose: '给出清晰的下载与接入行动路径',
     talk: [
       '回到开场的那句话：下载只是起点，素材从这里开始全速运转',

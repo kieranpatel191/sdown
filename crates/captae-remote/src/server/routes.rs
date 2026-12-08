@@ -430,6 +430,7 @@ async fn library(State(r): St, q: Result<Query<LibQuery>, axum::extract::rejecti
         tags: q.tag.into_iter().collect(),
         limit: Some(q.limit.unwrap_or(60).clamp(1, 200)),
         offset: q.offset,
+        ..Default::default()
     };
     match r.0.core.lib.query(&query) {
         Ok((items, total)) => Json(json!({"items": items.iter().map(asset_json).collect::<Vec<_>>(), "total": total})).into_response(),

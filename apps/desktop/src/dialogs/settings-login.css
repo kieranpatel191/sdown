@@ -195,6 +195,25 @@
   }
 }
 
+/* 已登录的网站：有效期健康态标签与右侧操作组 */
+.cp-site .st {
+  font-variant-numeric: tabular-nums;
+}
+.cp-site .st.warn {
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
+  color: var(--warn);
+}
+.cp-site .st.err {
+  background: color-mix(in srgb, var(--err) 12%, transparent);
+  color: var(--err);
+}
+.cp-site-acts {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
 /* 已登录的网站：「登录其他网站」与展开输入框 */
 .cp-site-more {
   display: flex;

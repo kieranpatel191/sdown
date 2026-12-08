@@ -48,7 +48,7 @@ export function runFail(j: Job, a: FailAction) {
       openUrl(j.url).catch((e) => notify(t("打不开网页"), errText(e)));
       break;
     case "open_channels":
-      go("capture", { tab: "desktop" });
+      go("capture", { tab: "desktop", url: j.url });
       break;
     case "open_sniffer":
       go("capture", { tab: "web", url: j.url, auto: "1" });
@@ -84,7 +84,12 @@ export function rowMenu(j: Job, view: View, askCancel: (j: Job) => void): Dropdo
   if (j.state === "failed")
     return [
       { label: t("重试"), icon: RepeatIcon, onSelect: () => retry(j) },
-      { label: tAny("在万能嗅探浏览器打开"), icon: Globe02Icon, onSelect: () => go("capture", { tab: "web", url: j.url, auto: "1" }) },
+      ...(j.fail?.reason === "wechat_channels"
+        ? [
+            { label: tAny("扫码登录腾讯元宝"), icon: Globe02Icon, onSelect: () => openLogin(j, "login") },
+            { label: tAny("打开视频号捕获"), icon: PlayIcon, onSelect: () => go("capture", { tab: "desktop", url: j.url }) },
+          ]
+        : [{ label: tAny("在万能嗅探浏览器打开"), icon: Globe02Icon, onSelect: () => go("capture", { tab: "web", url: j.url, auto: "1" }) }]),
       { label: t("复制错误信息"), icon: Copy01Icon, onSelect: () => copyWithToast(errorText(j), t("错误信息已复制"), t("遇到问题时可以发给我们")) },
       { ...copyLink, divider: true },
       openPage,

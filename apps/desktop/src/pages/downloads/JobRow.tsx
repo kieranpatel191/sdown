@@ -58,6 +58,8 @@ type RowProps = {
   view: View;
   /** 登录窗口开着：等登录还是等验证 */
   waitKind?: "login" | "verify";
+  /** 已被顶部同站登录横幅聚合：行内退为单行轻量提示，避免重复铺满大按钮卡片 */
+  groupedLogin?: boolean;
   selected: boolean;
   /** 排在前面的任务数（排队时显示） */
   ahead: number;
@@ -70,7 +72,7 @@ type RowProps = {
   onAskCancel: (j: Job) => void;
 };
 
-export const JobRow = memo(function JobRow({ ref, job: j, view, waitKind, selected, ahead, layoutOn, minute, onSelect, onKeyDown, onAskCancel }: RowProps) {
+export const JobRow = memo(function JobRow({ ref, job: j, view, waitKind, groupedLogin, selected, ahead, layoutOn, minute, onSelect, onKeyDown, onAskCancel }: RowProps) {
   const reduce = useReducedMotion();
   const noTitle = untitled(j);
   // 等登录时的「正在等你在弹出的窗口里登录芒果TV」：和失败那句话用同一个网站名字。
@@ -162,7 +164,7 @@ export const JobRow = memo(function JobRow({ ref, job: j, view, waitKind, select
           )}
         </div>
         <Swap k={swapKey(view)}>
-          <Block j={j} view={view} waitKind={waitKind} site={site} ahead={ahead} shake={shake} minute={minute} onAskCancel={onAskCancel} />
+          <Block j={j} view={view} waitKind={waitKind} groupedLogin={groupedLogin} site={site} ahead={ahead} shake={shake} minute={minute} onAskCancel={onAskCancel} />
         </Swap>
       </div>
       <div className="cp-job-actions">
@@ -191,9 +193,9 @@ export const JobRow = memo(function JobRow({ ref, job: j, view, waitKind, select
 
 /* ---------------- 状态块 ---------------- */
 
-type BlockProps = { j: Job; view: View; waitKind?: "login" | "verify"; site: string; ahead: number; shake: boolean; minute: number; onAskCancel: (j: Job) => void };
+type BlockProps = { j: Job; view: View; waitKind?: "login" | "verify"; groupedLogin?: boolean; site: string; ahead: number; shake: boolean; minute: number; onAskCancel: (j: Job) => void };
 
-function Block({ j, view, waitKind, site, ahead, shake, onAskCancel }: BlockProps) {
+function Block({ j, view, waitKind, groupedLogin, site, ahead, shake, onAskCancel }: BlockProps) {
   switch (view) {
     case "rec":
       return <RecBlock j={j} onAskCancel={onAskCancel} />;
@@ -242,6 +244,14 @@ function Block({ j, view, waitKind, site, ahead, shake, onAskCancel }: BlockProp
 
     case "login":
     case "verify": {
+      if (groupedLogin) {
+        return (
+          <div className="cp-block cp-inline-wait" data-tone="warn">
+            <Icon icon={view === "login" ? SquareLock02Icon : SecurityCheckIcon} size={13} />
+            <span>{view === "login" ? `等待登录${site} · 上方一键登录后将自动继续` : `等待完成${site}验证 · 上方完成后将自动继续`}</span>
+          </div>
+        );
+      }
       const info = failInfo(j);
       return (
         <div className="cp-block cp-note" data-tone="warn">
@@ -258,6 +268,14 @@ function Block({ j, view, waitKind, site, ahead, shake, onAskCancel }: BlockProp
     }
 
     case "wait_login":
+      if (groupedLogin) {
+        return (
+          <div className="cp-block cp-inline-wait" data-tone="wait">
+            <Spinner size={12} />
+            <span>{waitKind === "verify" ? `正在等待完成${site}验证…` : `正在等待登录${site}，完成后自动继续…`}</span>
+          </div>
+        );
+      }
       return (
         <div className="cp-block cp-note" data-tone="wait">
           <Spinner size={15} />

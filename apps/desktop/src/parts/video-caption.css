@@ -1,0 +1,185 @@
+/* 全站统一播放器字幕叠层与右下角 CC 切换胶囊 */
+
+.vc-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  padding: 12px 14px 48px;
+}
+
+.vc-layer[data-compact="true"] {
+  padding: 8px 12px 44px;
+}
+
+.vc-caption-box {
+  max-width: 88%;
+  padding: 6px 13px;
+  border-radius: 9px;
+  background: rgba(14, 15, 19, 0.76);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.34);
+  text-align: center;
+  line-height: 1.38;
+  transition: opacity 0.16s ease;
+}
+
+.vc-line-primary {
+  margin: 0;
+  color: #ffffff;
+  font-size: 14.5px;
+  font-weight: 550;
+  letter-spacing: 0.01em;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
+}
+
+.vc-layer[data-compact="true"] .vc-line-primary {
+  font-size: 13px;
+}
+
+.vc-line-secondary {
+  margin: 2px 0 0;
+  color: rgba(235, 238, 245, 0.86);
+  font-size: 12px;
+  font-weight: 450;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
+}
+
+.vc-layer[data-compact="true"] .vc-line-secondary {
+  font-size: 11px;
+}
+
+.vc-busy-pill {
+  margin-bottom: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(0, 47, 167, 0.88);
+  color: #fff;
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.28);
+}
+
+/* 右下角克制半透明 CC 胶囊 */
+.vc-cc-anchor {
+  position: absolute;
+  right: 10px;
+  top: 10px;
+  pointer-events: auto;
+  z-index: 8;
+}
+
+.vc-cc-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(15, 16, 20, 0.68);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 11.5px;
+  font-weight: 550;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+}
+
+.vc-cc-btn:hover {
+  background: rgba(15, 16, 20, 0.88);
+  border-color: rgba(255, 255, 255, 0.42);
+}
+
+.vc-cc-btn[data-active="true"] {
+  border-color: rgba(114, 161, 255, 0.6);
+  background: rgba(0, 47, 167, 0.78);
+}
+
+.vc-cc-tag {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.vc-cc-menu {
+  position: fixed;
+  z-index: 9999;
+  min-width: 184px;
+  padding: 5px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(18, 19, 24, 0.96);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.48);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.vc-cc-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 9px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.88);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+.vc-cc-item:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.11);
+}
+
+.vc-cc-item[data-selected="true"] {
+  background: rgba(0, 47, 167, 0.52);
+  color: #fff;
+}
+
+.vc-cc-item:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+.vc-cc-badge {
+  font-size: 10.5px;
+  color: #8ab4ff;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.vc-cc-check {
+  font-size: 11px;
+  color: #8ab4ff;
+}
+
+.vc-cc-sep {
+  height: 1px;
+  margin: 3px 6px;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.vc-cc-hint {
+  padding: 4px 9px 3px;
+  font-size: 10.5px;
+  color: rgba(255, 255, 255, 0.48);
+}

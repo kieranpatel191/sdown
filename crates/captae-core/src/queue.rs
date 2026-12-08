@@ -55,12 +55,16 @@ pub struct Inner {
     owns_queue: bool,
     /// 正在从 queue.json 恢复：这期间不写盘（见 restore_queue）
     restoring: AtomicBool,
+    /// 点「重启并更新」之前自动挂起、等待新版打开后接着下的任务集合（hold_for_update）
+    held_for_update: Mutex<std::collections::HashSet<JobId>>,
     /// 每个任务结束时通知等待者（agent 的同步下载调用）
     done: Mutex<HashMap<JobId, Vec<tokio::sync::oneshot::Sender<Job>>>>,
     /// 登录窗口的存储（桌面端接上；命令行、MCP 自己起的进程没有）
     login_store: RwLock<Option<Arc<dyn login::Store>>>,
     /// 在 Captae 里登录过 / 验证过的网站（logins.json，只有网站和时间）
     logins: Mutex<login::Logins>,
+    /// 素材库 AI 自动归类状态（预览暂存 + 自动归类队列锁）
+    pub(crate) categorize: crate::categorize::State,
 }
 
 #[derive(Clone)]
@@ -155,9 +159,11 @@ impl Core {
             tasks: crate::tasks::Tasks::default(),
             owns_queue: o.restore,
             restoring: AtomicBool::new(false),
+            held_for_update: Mutex::new(Default::default()),
             done: Mutex::new(HashMap::new()),
             login_store: RwLock::new(None),
             logins: Mutex::new(logins),
+            categorize: crate::categorize::State::default(),
         }));
         if o.restore {
             core.restore_queue();
@@ -255,6 +261,22 @@ impl Core {
         JobHandle { id, core: self.clone() }
     }
 
+    /// 队列级去重键：规范化链接 + 音频模式 + 分P项 + 片段范围 + 录直播标记。
+    /// 相同视频若选了不同切片 / 仅提取音频 / 不同分P，属于不同产物，互不去重。
+    fn dedupe_key(url: &str, req: &AddRequest) -> (String, bool, Option<u32>, Option<String>, bool) {
+        let sec_key = req
+            .section
+            .map(|s| format!("{}:{}", s.ytdlp(), if s.precise { "p" } else { "k" }))
+            .or_else(|| req.clip_range.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string));
+        (
+            detect::canonical(url),
+            req.audio_only,
+            req.playlist_item,
+            sec_key,
+            req.record_live,
+        )
+    }
+
     // ------------------------------------------------------------------ 添加
 
     pub fn add(&self, mut req: AddRequest) -> Result<Job> {
@@ -272,6 +294,116 @@ impl Core {
         };
         if let Some(p) = &preset {
             p.apply_download(&mut req);
+        }
+        // 兼容旧版 clip_range 字符串自动升级为结构化 Section，并校验起止时间合法性
+        if req.section.is_none() {
+            if let Some(raw) = req.clip_range.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                if let Some(parsed) = crate::model::Section::parse(raw, false) {
+                    req.section = Some(parsed);
+                }
+            }
+        }
+        if let Some(sec) = &req.section {
+            if let Err(msg) = sec.check() {
+                return Err(anyhow!(msg));
+            }
+        }
+
+        // 队列级去重（恢复 queue.json 期间跳过；完成后统一收敛）：
+        // - 已在队列/下载中：直接复用，不再重复建单；
+        // - 已暂停（非选条目）：直接恢复继续；
+        // - 已失败（含待登录/验证）：原地更新较新的请求头/Cookie 并重新排队重试，杜绝堆叠重复失败卡片。
+        if !self.restoring.load(Ordering::SeqCst) {
+            let key = Self::dedupe_key(&req.url, &req);
+            let existing = {
+                let jobs = self.jobs.lock().unwrap();
+                jobs.values()
+                    .filter(|j| j.state != JobState::Done && !j.choose && Self::dedupe_key(&j.url, &j.req) == key)
+                    .max_by_key(|j| j.id)
+                    .map(|j| (j.id, j.state))
+            };
+            if let Some((eid, st)) = existing {
+                let origin = req.origin.clone().unwrap_or_else(|| "ui".into());
+                let manual = !req.from_sniff && (origin == "ui" || origin == "extension" || origin.starts_with("remote:"));
+                let h = self.handle(eid);
+                match st {
+                    JobState::Run | JobState::Queue => {
+                        if manual && st == JobState::Queue {
+                            h.update(|j| {
+                                j.boost = true;
+                            });
+                            self.persist_queue();
+                            self.wake.notify_one();
+                        }
+                        if let Some(j) = self.job(eid) {
+                            return Ok(j);
+                        }
+                    }
+                    JobState::Pause => {
+                        h.update(|j| {
+                            j.state = JobState::Queue;
+                            if manual {
+                                j.boost = true;
+                            }
+                            j.log("队列已有同链接暂停任务，已自动继续".to_string());
+                        });
+                        self.persist_queue();
+                        self.wake.notify_one();
+                        if let Some(j) = self.job(eid) {
+                            return Ok(j);
+                        }
+                    }
+                    JobState::Failed => {
+                        h.update(|j| {
+                            if !req.headers.is_empty() {
+                                j.req.headers.extend(req.headers.clone());
+                            }
+                            if !req.cookies.is_empty() {
+                                j.req.cookies = req.cookies.clone();
+                            }
+                            if req.format.is_some() {
+                                j.req.format = req.format.clone();
+                            }
+                            if req.quality.is_some() {
+                                j.req.quality = req.quality.clone();
+                            }
+                            if req.output_dir.is_some() {
+                                j.req.output_dir = req.output_dir.clone();
+                            }
+                            if req.user_agent.is_some() {
+                                j.req.user_agent = req.user_agent.clone();
+                            }
+                            if req.preset.is_some() {
+                                j.req.preset = req.preset.clone();
+                            }
+                            if req.raw_args.is_some() {
+                                j.req.raw_args = req.raw_args.clone();
+                            }
+                            j.state = JobState::Queue;
+                            j.err = None;
+                            j.fail = None;
+                            j.retry_at = None;
+                            j.boost = true;
+                            for (k, s) in j.segs.iter_mut().enumerate() {
+                                if *s == SegState::Failed {
+                                    *s = SegState::Wait;
+                                    j.tries[k] = 0;
+                                }
+                            }
+                            if j.phase != Phase::Pick {
+                                j.phase = if j.meta.is_some() { Phase::Dl } else { Phase::Probe };
+                            }
+                            j.log("队列已有同链接失败任务，已复用并重新尝试".to_string());
+                        });
+                        self.persist_queue();
+                        self.wake.notify_one();
+                        if let Some(j) = self.job(eid) {
+                            return Ok(j);
+                        }
+                    }
+                    JobState::Done => {}
+                }
+            }
         }
         let id = self.next_id.fetch_add(1, Ordering::SeqCst);
         let min_pri = self.jobs.lock().unwrap().values().map(|j| j.pri).min().unwrap_or(0);
@@ -301,6 +433,10 @@ impl Core {
         let fmt = match &req.preset {
             // 界面按「 · 」拆这一串，分隔符留在外面
             Some(p) => format!("{fmt} · {}", tr!("预设「{name}」", name = p)),
+            None => fmt,
+        };
+        let fmt = match &req.section {
+            Some(sec) => format!("{fmt} · {}", tr!("只下 {range}", range = sec.label())),
             None => fmt,
         };
         let from_sniff = req.from_sniff;
@@ -342,6 +478,7 @@ impl Core {
                             && crate::engine::bbdown::is_bilibili_url(&req.url)
                             && tb.has(Tool::Bbdown)
                             && req.clip_range.is_none()
+                            && req.section.is_none()
                             && req.playlist_item.is_none() =>
                         {
                             Engine::Bbdown
@@ -379,6 +516,7 @@ impl Core {
             needs_login: false,
             live: false,
             rec: None,
+            section: req.section,
             when: None,
             probe_at: None,
             done_at: None,
@@ -604,6 +742,50 @@ impl Core {
         for id in ids {
             let _ = self.act(id, JobAction::Resume);
         }
+    }
+
+    /// 点「重启并安装更新」之前，把正在下载/排队的任务记号并平滑挂起，重启进新版后通过 `release_held(true)` 自动续传。
+    pub fn hold_for_update(&self) -> usize {
+        let ids: Vec<JobId> = self
+            .jobs()
+            .into_iter()
+            .filter(|j| matches!(j.state, JobState::Run | JobState::Queue) && !j.choose && !j.live)
+            .map(|j| j.id)
+            .collect();
+        if ids.is_empty() {
+            return 0;
+        }
+        {
+            let mut held = self.held_for_update.lock().unwrap();
+            for &id in &ids {
+                held.insert(id);
+            }
+        }
+        for &id in &ids {
+            let _ = self.act(id, JobAction::Pause);
+        }
+        self.persist_queue();
+        ids.len()
+    }
+
+    /// 清除 `hold_for_update` 标记；`resume = true` 时把仍处于暂停状态的任务自动恢复下载。
+    pub fn release_held(&self, resume: bool) -> usize {
+        let ids: Vec<JobId> = {
+            let mut held = self.held_for_update.lock().unwrap();
+            held.drain().collect()
+        };
+        let mut resumed = 0usize;
+        if resume {
+            for id in ids {
+                if self.job(id).is_some_and(|j| j.state == JobState::Pause) {
+                    if self.act(id, JobAction::Resume).is_ok() {
+                        resumed += 1;
+                    }
+                }
+            }
+        }
+        self.persist_queue();
+        resumed
     }
 
     fn stop(&self, id: JobId) {
@@ -930,6 +1112,7 @@ impl Core {
                     }
                     if let Err(f) = &res {
                         if matches!(f.code, crate::errors::ErrorCode::NoMedia | crate::errors::ErrorCode::Unsupported)
+                            && f.reason.as_deref() != Some("not_yet")
                             && !req.audio_only
                             && d.kind == Kind::Page
                         {
@@ -1051,6 +1234,7 @@ impl Core {
                         }
                         ytdlp::Probed::DirectEncrypted { title, author, thumb, duration, url, decrypt_key: dk, decrypt_len: dl, headers } => {
                             eng = Engine::Aria2;
+                            kind_hint = "video";
                             decrypt_key = dk;
                             decrypt_len = dl;
                             direct_url_override = Some(url.clone());
@@ -1314,8 +1498,16 @@ impl Core {
             Engine::Aria2 => {
                 let name = aria_name.ok_or_else(|| anyhow!(tr!("没有拿到文件名")))?;
                 let dl_url = direct_url_override.as_deref().unwrap_or(&job.url);
-                h.update(|j| j.path = Some(out_dir.join(&name)));
-                aria2::download(&ctx, dl_url, &out_dir, &name).await?
+                let (aria_target, own) = match job.path.as_deref() {
+                    Some(p) if p.parent() == Some(out_dir.as_path()) && PathBuf::from(format!("{}.aria2", p.display())).exists() => {
+                        match p.file_name().and_then(|n| n.to_str()) {
+                            Some(n) => (n.to_string(), true),
+                            None => (name, false),
+                        }
+                    }
+                    _ => (name, false),
+                };
+                aria2::download(&ctx, dl_url, &out_dir, &aria_target, own).await?
             }
             Engine::Hls => {
                 let (media, audio) = hls_pick.ok_or_else(|| anyhow!(tr!("没有可用的清晰度")))?;
@@ -1337,6 +1529,7 @@ impl Core {
                 match crate::engine::bbdown::download(&ctx, &job.url, &out_dir).await {
                     Ok(o) => o,
                     Err(e) => {
+                        eng = Engine::YtDlp;
                         h.update(|j| {
                             j.eng = Engine::YtDlp;
                             j.warn(tr!("BBDown 下载失败（{err}），自动回退 yt-dlp 重试", err = e));
@@ -1387,7 +1580,7 @@ impl Core {
         let _ = tokio::fs::remove_file(&info_json).await;
         let mut path = out.path.clone();
 
-        // ---- 2.5 微信视频号自动解密（ISAAC-64） ----
+        // ---- 2.5 微信视频号自动解密（ISAAC-64，须在区间裁剪之前完成） ----
         if let Some(key) = decrypt_key {
             h.update(|j| {
                 j.phase = Phase::Post;
@@ -1406,6 +1599,12 @@ impl Core {
                     j.log(tr!("视频流本身为明文 MP4，无需解密"));
                 }
             });
+        }
+
+        // ---- 2.6 只下一段：直链和 M3U8 等非 yt-dlp 引擎下完整个文件后，用 ffmpeg 截出区间并删除整片 ----
+        let section = h.snapshot().section;
+        if let (Some(sec), false) = (section, eng == Engine::YtDlp) {
+            path = self.cut_section(&h, &ctx.tools, &path, sec).await?;
         }
 
         // ---- 3. 后处理：格式 ----
@@ -1516,7 +1715,7 @@ impl Core {
         // Rust 这边分不出 iPhone 和 iPad，所以不写设备名
         let phone = self.runner.kind() != "desktop";
         let secs = media.and_then(|m| m.duration);
-        let bytes = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+        let bytes = std::fs::metadata(path).ok().filter(|m| m.is_file()).map(|m| m.len()).unwrap_or(0);
         let mut interrupted = false;
         h.update(|j| {
             j.state = JobState::Done;
@@ -1524,6 +1723,11 @@ impl Core {
             j.boost = false;
             j.speed = 0.0;
             j.got = j.size.max(j.got);
+            // 分段下载中途 yt-dlp 预估总大小常偏大数倍，完成时回写磁盘真实文件大小
+            if bytes > 0 && j.rec.is_none() {
+                j.size = mb(bytes as f64);
+                j.got = j.size;
+            }
             j.when = Some(tr!("刚刚"));
             j.done_at = Some(now_ms());
             match j.rec.as_mut() {
@@ -1557,6 +1761,25 @@ impl Core {
                 None => j.log(tr!("完成，已保存到 {dir}", dir = dir)),
             }
         });
+        // 同一链接一旦成功完成，自动清理队列里残留的旧失败副本，保持列表干净
+        let snap = h.snapshot();
+        let done_key = Self::dedupe_key(&snap.url, &snap.req);
+        let stale_ids: Vec<JobId> = {
+            let mut jobs = self.jobs.lock().unwrap();
+            let ids: Vec<JobId> = jobs
+                .values()
+                .filter(|j| j.id != snap.id && j.state == JobState::Failed && Self::dedupe_key(&j.url, &j.req) == done_key)
+                .map(|j| j.id)
+                .collect();
+            for id in &ids {
+                jobs.remove(id);
+            }
+            ids
+        };
+        for id in stale_ids {
+            self.done.lock().unwrap().remove(&id);
+            self.emit(Event::JobRemoved { id });
+        }
         let title = h.snapshot().title;
         if interrupted {
             self.emit(Event::Notice {
@@ -1605,6 +1828,62 @@ impl Core {
         Ok(())
     }
 
+    fn drop_section(h: &JobHandle, sec: crate::model::Section, why: String) {
+        let tail = format!(" · {}", tr!("只下 {range}", range = sec.label()));
+        h.update(|j| {
+            j.section = None;
+            j.req.section = None;
+            if let Some(f) = j.fmt.strip_suffix(&tail) {
+                j.fmt = f.to_string();
+            }
+            j.warn(why);
+        });
+    }
+
+    async fn cut_section(&self, h: &JobHandle, tools: &Toolbox, full: &Path, sec: crate::model::Section) -> Result<PathBuf> {
+        let info = crate::ffmpeg::probe(tools, full).await?;
+        let Some(d) = info.duration.filter(|d| *d > 0.0 && info.kind != "image") else {
+            Self::drop_section(h, sec, tr!("这个文件不知道有多长，没法截一段，整个保存"));
+            return Ok(full.to_path_buf());
+        };
+        if sec.start >= d {
+            let _ = tokio::fs::remove_file(full).await;
+            return Err(anyhow!(tr!("开始时间 {start} 超过了视频的长度 {dur}", start = crate::util::clock(sec.start.max(1.0)), dur = crate::util::clock(d))));
+        }
+        if sec.start == 0.0 && sec.end.is_none_or(|e| e >= d) {
+            Self::drop_section(h, sec, tr!("结束时间超过了视频的长度，就是整个视频，整个下载"));
+            return Ok(full.to_path_buf());
+        }
+        h.update(|j| {
+            j.phase = Phase::Post;
+            j.merge = 0.0;
+            j.speed = 0.0;
+            j.log(tr!("下载完了整个文件，正在截出 {range} 这一段", range = sec.label()));
+        });
+        let o = crate::ffmpeg::TrimOpts {
+            start: sec.start,
+            end: sec.end.map_or(d, |e| e.min(d)),
+            precise: sec.precise,
+            ..Default::default()
+        };
+        let h2 = h.clone();
+        match crate::ffmpeg::trim(tools, full, &o, None, vec![], move |p| {
+            h2.update(|j| j.merge = p * 100.0);
+        })
+        .await
+        {
+            Ok(part) => {
+                let _ = tokio::fs::remove_file(full).await;
+                Ok(part)
+            }
+            Err(e) => {
+                tracing::warn!("截取一段失败，整个保存：{e:#}");
+                Self::drop_section(h, sec, tr!("截不出 {range} 这一段（{err}），整个保存", range = sec.label(), err = crate::errors::from_anyhow(&e, "").message));
+                Ok(full.to_path_buf())
+            }
+        }
+    }
+
     /// 文件入库：ffprobe 取技术参数，生成缩略图，写入元数据。
     pub async fn ingest(&self, job: &Job, path: &Path) -> Result<i64> {
         let probe = crate::ffmpeg::probe(&self.toolbox(), path).await.ok();
@@ -1627,6 +1906,10 @@ impl Core {
         let size = tokio::fs::metadata(path).await.map(|m| m.len()).unwrap_or(0);
         let site = site_label(&job.url, job.req.page_url.as_deref(), meta.extractor.as_deref());
         let title = if job.untitled { path.file_stem().unwrap_or_default().to_string_lossy().to_string() } else { job.title.clone() };
+        let title = match (&job.section, job.untitled) {
+            (Some(sec), false) => format!("{title} {}", sec.label()),
+            _ => title,
+        };
         let a = NewAsset {
             kind,
             title,
@@ -1646,8 +1929,11 @@ impl Core {
             parent_id: None,
             // 录直播录下来的：插件、AI 助手按链接查「下载过没有」时不算（同一个直播链接下次录的是别的内容）
             live: job.rec.is_some(),
+            // 只下了一段：同样不算整个链接「下载过了」
+            clip: job.section.is_some(),
         };
         let id = self.lib.add(&a)?;
+        crate::categorize::on_added(self, id);
         Ok(id)
     }
 
@@ -1679,11 +1965,13 @@ impl Core {
             thumb,
             // 直播录像转换、剪辑出来的也带着同一个来源链接：一样不算「下载过了」
             live: parent_asset.as_ref().is_some_and(|p| p.live),
+            clip: parent_asset.as_ref().is_some_and(|p| p.clip),
             tags: parent_asset.map(|p| p.tags).unwrap_or_default(),
             parent_id: parent,
         };
         let id = self.lib.add(&a)?;
         self.emit(Event::Library);
+        crate::categorize::on_added(self, id);
         Ok(id)
     }
 
@@ -1758,23 +2046,131 @@ impl Core {
         n
     }
 
+    /// 为指定 URL 解析可用登录状态（供 `probe_url` 与无扩展 cookies 时的下载共用同一条鉴权路径）。
+    pub async fn auth_for_url(&self, url: &str, eng: Engine, needed: bool) -> login::Auth {
+        let browser = self.settings().cookies_from_browser;
+        let dir = login::auth_dir(&self.paths);
+        let tools = self.toolbox();
+        if crate::errors::is_wechat_channels(url) {
+            let store = self.login_store.read().unwrap().clone();
+            if let Some(store) = store {
+                if let Ok(c) = store.cookies(login::key_domains("yuanbao")).await {
+                    if login::logged_in("yuanbao", &c, crate::util::now_ms() / 1000) {
+                        let how = self.logins.lock().unwrap().get("yuanbao").map(|r| r.how).unwrap_or(login::How::Login);
+                        return login::store_auth("yuanbao", how, c, &tools, dir).await;
+                    }
+                }
+            }
+            if let Some(raw_cookie) = crate::wechat_channels::load_manual_yuanbao_cookie(&self.paths.data) {
+                let cookies = crate::wechat_channels::parse_yuanbao_cookies(&raw_cookie);
+                if !cookies.is_empty() {
+                    return login::store_auth("yuanbao", login::How::Login, cookies, &tools, dir).await;
+                }
+            }
+            return login::Auth::default();
+        }
+        let plan = {
+            let l = self.logins.lock().unwrap();
+            login::plan(url, None, false, needed, &l, &browser)
+        };
+        match plan {
+            login::Plan::None | login::Plan::Extension => login::Auth::default(),
+            login::Plan::Store(key) => {
+                let store = self.login_store.read().unwrap().clone();
+                let Some(store) = store else { return login::Auth::default() };
+                let how = self.logins.lock().unwrap().get(&key).map(|r| r.how).unwrap_or(login::How::Login);
+                match store.cookies(login::key_domains(&key)).await {
+                    Ok(c) if !c.is_empty() => login::store_auth(&key, how, c, &tools, dir).await,
+                    Ok(_) => login::Auth::default(),
+                    Err(e) => {
+                        tracing::warn!("读登录存储失败：{e:#}");
+                        login::Auth::default()
+                    }
+                }
+            }
+            login::Plan::Browser(b) if eng == Engine::YtDlp => {
+                login::Auth { browser: Some(b.into()), from: tr!("{browser} 里的登录状态", browser = login::browser_name(b)), dir, ..Default::default() }
+            }
+            login::Plan::Browser(_) => login::Auth::default(),
+        }
+    }
+
+    /// 统一探测入口：与 `download` 共用同一套登录存储 / 元宝会话 / 浏览器 cookies / 按需重试路径，消除 probe 与 download 结论分裂。
+    pub async fn probe_url(
+        &self,
+        url: &str,
+        headers: &std::collections::BTreeMap<String, String>,
+        mut cookies: Vec<login::Cookie>,
+        user_agent: Option<String>,
+    ) -> Result<crate::probe::ProbeInfo> {
+        let tools = self.toolbox();
+        let http = self.http();
+        let dir = login::auth_dir(&self.paths);
+        // 统一把请求头里的 Cookie 拆进受保护的 cookie jar，避免命令行 --header 'Cookie: ...' 落进 yt-dlp argv 泄露
+        let mut headers = headers.clone();
+        cookies.extend(login::take_cookie_header(&mut headers, url));
+        let resolved_url = if !crate::errors::is_wechat_channels(url) {
+            detect::unwrap_remote(&http, url).await.unwrap_or_else(|| detect::canonical(url))
+        } else {
+            detect::canonical(url)
+        };
+        if !cookies.is_empty() && !crate::errors::is_wechat_channels(&resolved_url) {
+            return crate::probe::probe_ext(&tools, &http, &resolved_url, &headers, cookies, user_agent, dir).await;
+        }
+        let eng = detect::detect(&resolved_url).map(|d| d.eng).unwrap_or(Engine::YtDlp);
+        let mut auth = self.auth_for_url(&resolved_url, eng, false).await;
+        let mut res = crate::probe::probe_with(&tools, &http, &resolved_url, &headers, &auth).await;
+        if let Err(e) = &res {
+            if let Some(f) = crate::errors::failure_in(e) {
+                if matches!(f.code, crate::errors::ErrorCode::NeedLogin | crate::errors::ErrorCode::NeedVerify) && auth.is_empty() {
+                    let retry_auth = self.auth_for_url(&resolved_url, eng, true).await;
+                    if !retry_auth.is_empty() {
+                        auth = retry_auth;
+                        res = crate::probe::probe_with(&tools, &http, &resolved_url, &headers, &auth).await;
+                    }
+                }
+            }
+        }
+        if let (Err(e), Some(b)) = (&res, auth.browser.clone()) {
+            let text = crate::errors::failure_in(e)
+                .map(|f| format!("{}\n{}", f.raw, f.message))
+                .unwrap_or_else(|| format!("{e:#}"));
+            if login::browser_failure_hint(&text, &b).is_some() {
+                res = crate::probe::probe_with(&tools, &http, &resolved_url, &headers, &login::Auth::default()).await;
+            }
+        }
+        res
+    }
+
     /// 这个任务这次要带的登录状态（规则见 `login::plan`）。`needed`：报过要登录 / 要验证（YouTube 只有这时才带）
     pub async fn auth_for(&self, job: &Job, needed: bool) -> login::Auth {
         let req = &job.req;
         let browser = self.settings().cookies_from_browser;
-        let plan = if crate::errors::is_wechat_channels(&job.url) {
-            let l = self.logins.lock().unwrap();
-            if l.get("yuanbao").is_some() {
-                login::Plan::Store("yuanbao".into())
-            } else {
-                login::Plan::None
+        let dir = login::auth_dir(&self.paths);
+        let tools = self.toolbox();
+        if crate::errors::is_wechat_channels(&job.url) {
+            // 优先使用内置登录窗口里的腾讯元宝登录态，其次回退手动保存的元宝 Cookie 文件
+            let store = self.login_store.read().unwrap().clone();
+            if let Some(store) = store {
+                if let Ok(c) = store.cookies(login::key_domains("yuanbao")).await {
+                    if login::logged_in("yuanbao", &c, crate::util::now_ms() / 1000) {
+                        let how = self.logins.lock().unwrap().get("yuanbao").map(|r| r.how).unwrap_or(login::How::Login);
+                        return login::store_auth("yuanbao", how, c, &tools, dir).await;
+                    }
+                }
             }
-        } else {
+            if let Some(raw_cookie) = crate::wechat_channels::load_manual_yuanbao_cookie(&self.paths.data) {
+                let cookies = crate::wechat_channels::parse_yuanbao_cookies(&raw_cookie);
+                if !cookies.is_empty() {
+                    return login::store_auth("yuanbao", login::How::Login, cookies, &tools, dir).await;
+                }
+            }
+            return login::Auth::default();
+        }
+        let plan = {
             let l = self.logins.lock().unwrap();
             login::plan(&job.url, req.page_url.as_deref(), !req.cookies.is_empty(), needed, &l, &browser)
         };
-        let dir = login::auth_dir(&self.paths);
-        let tools = self.toolbox();
         match plan {
             login::Plan::None => login::Auth::default(),
             login::Plan::Extension => login::extension_auth(req.cookies.clone(), req.user_agent.clone(), &tools, dir).await,
@@ -1874,12 +2270,13 @@ impl Core {
         let jobs = self.jobs();
         // 未完成的全部保留；已完成的只留最近 30 个，让「已完成」页签重开后不是空的
         let done: Vec<_> = jobs.iter().filter(|j| j.state == JobState::Done).rev().take(30).collect();
+        let held = self.held_for_update.lock().unwrap().clone();
         let v: Vec<serde_json::Value> = jobs
             .iter()
             .filter(|j| j.state.is_active() || j.state == JobState::Failed)
             .chain(done.into_iter().rev())
             // 登录状态（插件带来的 cookies、Cookie 请求头）不写进 queue.json
-            .map(|j| serde_json::json!({"req": j.req.without_secrets(), "title": j.title, "pri": j.pri, "err": j.err, "job": j}))
+            .map(|j| serde_json::json!({"req": j.req.without_secrets(), "title": j.title, "pri": j.pri, "err": j.err, "heldForUpdate": held.contains(&j.id), "job": j}))
             .collect();
         let _ = std::fs::write(self.queue_file(), serde_json::to_vec(&v).unwrap_or_default());
     }
@@ -1891,8 +2288,41 @@ impl Core {
     fn restore_queue(&self) {
         self.restoring.store(true, Ordering::SeqCst);
         self.restore_queue_inner();
+        self.dedupe_restored_failed_jobs();
         self.restoring.store(false, Ordering::SeqCst);
         self.persist_queue();
+    }
+
+    /// 恢复 queue.json 后收敛历史重复失败任务：
+    /// 1. 同 dedupe_key 已有 Done / 活跃任务时，清掉过时的 Failed 副本；
+    /// 2. 同 dedupe_key 有多条 Failed 时，只保留最新一条（id 最大）。
+    fn dedupe_restored_failed_jobs(&self) {
+        let mut jobs = self.jobs.lock().unwrap();
+        let mut has_non_failed = std::collections::HashSet::new();
+        let mut latest_failed: HashMap<(String, bool, Option<u32>, Option<String>, bool), JobId> = HashMap::new();
+        for j in jobs.values() {
+            let k = Self::dedupe_key(&j.url, &j.req);
+            if j.state != JobState::Failed {
+                has_non_failed.insert(k);
+            } else {
+                latest_failed.entry(k).and_modify(|cur| *cur = (*cur).max(j.id)).or_insert(j.id);
+            }
+        }
+        let drop_ids: Vec<JobId> = jobs
+            .values()
+            .filter(|j| j.state == JobState::Failed)
+            .filter(|j| {
+                let k = Self::dedupe_key(&j.url, &j.req);
+                has_non_failed.contains(&k) || latest_failed.get(&k).is_some_and(|&keep| keep != j.id)
+            })
+            .map(|j| j.id)
+            .collect();
+        for id in &drop_ids {
+            jobs.remove(id);
+        }
+        if !drop_ids.is_empty() {
+            tracing::info!("启动恢复队列时自动合并清理了 {} 条重复或过时的失败任务", drop_ids.len());
+        }
     }
 
     fn restore_queue_inner(&self) {
@@ -1975,13 +2405,17 @@ impl Core {
                         j.state = JobState::Queue;
                         j.log(tr!("sdown 重新打开，接着读取视频信息"));
                     } else {
+                        let held_flag = x["heldForUpdate"].as_bool() == Some(true);
+                        if held_flag {
+                            self.held_for_update.lock().unwrap().insert(j.id);
+                        }
                         j.state = JobState::Pause;
                         // 直链下到一半的文件（aria2 直接写在保存位置）：记回来，继续时接着下，取消时才知道删哪个
-                        // （已下载多少不记回来：只在存盘那一刻记过，不准）
                         j.path = saved["path"].as_str().map(PathBuf::from).filter(|p| p.exists());
-                        // 已经进了素材库的（退出时正在执行预设里下载之后的步骤）也记回来：取消时靠它知道 path 是素材、不能删（cleanup_partial）
                         j.asset_id = saved["assetId"].as_i64();
-                        j.log(tr!("sdown 重新打开，任务已恢复，点继续接着下"));
+                        if !held_flag {
+                            j.log(tr!("sdown 重新打开，任务已恢复，点继续接着下"));
+                        }
                     }
                 });
             }
@@ -2129,6 +2563,59 @@ pub fn site_label(url: &str, page: Option<&str>, extractor: Option<&str>) -> Str
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn add_deduplicates_failed_and_preserves_distinct_slices() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = Paths::portable(tmp.path());
+        paths.ensure().unwrap();
+        let core = Core::open(Options { paths, sidecar_dir: None, restore: false }).await.unwrap();
+        core.patch_settings(&serde_json::json!({"ytdlpPath": "/nonexistent/captae-test/yt-dlp", "aria2Path": "/nonexistent/captae-test/aria2c"})).unwrap();
+        let base_url = "https://weixin.qq.com/sph/AJsRnb3IKV";
+        let j1 = core.add(AddRequest { url: base_url.into(), ..Default::default() }).unwrap();
+        core.act(j1.id, JobAction::Pause).unwrap();
+        // 模拟第一条任务失败（待登录）
+        core.handle(j1.id).update(|j| {
+            j.state = JobState::Failed;
+            j.fail = Some(crate::errors::Failure::new(crate::errors::ErrorCode::NeedLogin, "need login", "raw"));
+        });
+        // 再次提交相同链接：必须复用原 JobId 并重新排队，而不是生成重复副本
+        let j2 = core.add(AddRequest { url: base_url.into(), ..Default::default() }).unwrap();
+        assert_eq!(j2.id, j1.id);
+        assert_eq!(j2.state, JobState::Queue);
+        assert_eq!(core.jobs().len(), 1);
+        core.act(j1.id, JobAction::Pause).unwrap();
+
+        // 相同链接但仅提取音频或指定切片：属于不同产物，应独立建单
+        let j3 = core.add(AddRequest { url: base_url.into(), audio_only: true, ..Default::default() }).unwrap();
+        assert_ne!(j3.id, j1.id);
+        let j4 = core.add(AddRequest { url: base_url.into(), clip_range: Some("00:05-00:20".into()), ..Default::default() }).unwrap();
+        assert_ne!(j4.id, j1.id);
+        assert_eq!(core.jobs().len(), 3);
+    }
+
+    #[tokio::test]
+    async fn dedupe_restored_failed_jobs_removes_duplicates_and_superseded() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = Paths::portable(tmp.path());
+        paths.ensure().unwrap();
+        let core = Core::open(Options { paths, sidecar_dir: None, restore: false }).await.unwrap();
+        core.patch_settings(&serde_json::json!({"ytdlpPath": "/nonexistent/captae-test/yt-dlp", "aria2Path": "/nonexistent/captae-test/aria2c"})).unwrap();
+        core.restoring.store(true, Ordering::SeqCst);
+        let a1 = core.add(AddRequest { url: "https://weixin.qq.com/sph/DUP1".into(), ..Default::default() }).unwrap();
+        let a2 = core.add(AddRequest { url: "https://weixin.qq.com/sph/DUP1".into(), ..Default::default() }).unwrap();
+        let b1 = core.add(AddRequest { url: "https://weixin.qq.com/sph/DONE1".into(), ..Default::default() }).unwrap();
+        let b2 = core.add(AddRequest { url: "https://weixin.qq.com/sph/DONE1".into(), ..Default::default() }).unwrap();
+        core.handle(a1.id).update(|j| j.state = JobState::Failed);
+        core.handle(a2.id).update(|j| j.state = JobState::Failed);
+        core.handle(b1.id).update(|j| j.state = JobState::Failed);
+        core.handle(b2.id).update(|j| j.state = JobState::Done);
+        core.dedupe_restored_failed_jobs();
+        core.restoring.store(false, Ordering::SeqCst);
+
+        let ids: Vec<u64> = core.jobs().into_iter().map(|j| j.id).collect();
+        assert_eq!(ids, vec![a2.id, b2.id]);
+    }
+
     #[test]
     fn sites() {
         assert_eq!(site_label("https://www.youtube.com/watch?v=1", None, None), "YouTube");
@@ -2244,7 +2731,7 @@ mod tests {
         assert!(usable(&Probe { kind: "audio".into(), has_audio: true, duration: Some(30.0), ..Default::default() }));
         assert_eq!(not_media("x").code, crate::errors::ErrorCode::NoMedia);
         // mgtv-55e8de：网页说 80 分钟，下到的只有 5 分钟
-        let mut j = Job { id: 1, title: "我家那闺女2026".into(), src: String::new(), url: "https://www.mgtv.com/b/899395/24812225.html".into(), plat: None, eng: Engine::YtDlp, fmt: String::new(), dur: String::new(), thumb: None, audio: false, size: 0.0, got: 0.0, speed: 0.0, state: JobState::Run, phase: Phase::Dl, pri: 0, boost: false, err: None, fail: None, choose: false, entries: vec![], playlist: None, retry_at: None, auto_retries: 0, probe_args: vec![], needs_login: false, live: false, rec: None, when: None, untitled: false, probe_at: None, from: None, done_at: None, log: vec![], segs: vec![], tries: vec![], vars: vec![], v_idx: 0, pick_until: None, merge: 0.0, path: None, asset_id: None, tmp: None, req: AddRequest::default(), meta: Some(crate::engine::MediaInfo { duration: Some(4849.0), ..Default::default() }) };
+        let mut j = Job { id: 1, title: "我家那闺女2026".into(), src: String::new(), url: "https://www.mgtv.com/b/899395/24812225.html".into(), plat: None, eng: Engine::YtDlp, fmt: String::new(), dur: String::new(), thumb: None, audio: false, size: 0.0, got: 0.0, speed: 0.0, state: JobState::Run, phase: Phase::Dl, pri: 0, boost: false, err: None, fail: None, choose: false, entries: vec![], playlist: None, retry_at: None, auto_retries: 0, probe_args: vec![], needs_login: false, live: false, rec: None, section: None, when: None, untitled: false, probe_at: None, from: None, done_at: None, log: vec![], segs: vec![], tries: vec![], vars: vec![], v_idx: 0, pick_until: None, merge: 0.0, path: None, asset_id: None, tmp: None, req: AddRequest::default(), meta: Some(crate::engine::MediaInfo { duration: Some(4849.0), ..Default::default() }) };
         let got = Probe { kind: "video".into(), width: Some(1280), height: Some(720), duration: Some(300.0), ..Default::default() };
         let f = preview_after(&j, &got).unwrap();
         assert_eq!((f.code, f.message.as_str()), (crate::errors::ErrorCode::NeedLogin, "这是会员内容，没登录只能下到 5 分钟的试看片段，完整版要登录开了会员的芒果TV 账号"));

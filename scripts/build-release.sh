@@ -102,7 +102,7 @@ if ! command -v cargo-tauri >/dev/null 2>&1; then
 fi
 EXTRA_CONF=()
 if [[ -x "$ROOT/apps/desktop/src-tauri/binaries/aria2c-aarch64-apple-darwin" ]]; then
-  EXTRA_CONF=(--config '{"bundle":{"externalBin":["binaries/sdown","binaries/ffmpeg","binaries/ffprobe","binaries/aria2c","binaries/deno","binaries/N_m3u8DL-RE","binaries/BBDown","binaries/whisper-cli"],"resources":{"../../../LICENSE":"LICENSE","../../../THIRD_PARTY_NOTICES.md":"THIRD_PARTY_NOTICES.md","../../../extension/":"extension/","binaries/aria2-libs/":"aria2-libs/","../../../licenses/":"licenses/","binaries/yt-dlp/":"yt-dlp/","binaries/gallery-dl/":"gallery-dl/"}}}')
+  EXTRA_CONF=(--config '{"bundle":{"externalBin":["binaries/sdown","binaries/ffmpeg","binaries/ffprobe","binaries/aria2c","binaries/deno","binaries/N_m3u8DL-RE","binaries/BBDown","binaries/whisper-cli"],"resources":{"../../../LICENSE":"LICENSE","../../../THIRD_PARTY_NOTICES.md":"THIRD_PARTY_NOTICES.md","../../../extension/":"extension/","binaries/aria2-libs/":"aria2-libs/","../../../licenses/":"licenses/","binaries/yt-dlp/":"yt-dlp/","binaries/gallery-dl/":"gallery-dl/","binaries/llama-server/":"llama-server/"}}}')
 fi
 (cd "$ROOT/apps/desktop/src-tauri" && "${TAURI_CMD[@]}" build --config tauri.release.conf.json ${EXTRA_CONF[@]+"${EXTRA_CONF[@]}"} --bundles app)
 
@@ -186,6 +186,24 @@ if [[ "$identity" != "-" ]]; then
     notarize "$dmg"
     staple "$dmg"
   fi
+fi
+
+# ---------- 应用内一键更新包（sdown_<ver>_aarch64.app.tar.gz + .sig，托管于 sdown.sopc.club/updater/latest.json） ----------
+updater_dir="$ROOT/target/release/bundle/updater"
+tgz="$updater_dir/sdown_${ver}_${arch}.app.tar.gz"
+if [[ -f "${SDOWN_UPDATER_KEY:-${CAPTAE_UPDATER_KEY:-$ROOT/keys/updater.key}}" ]]; then
+  if [[ -n "$(find "$app" -type f -links +1 -print -quit)" ]]; then
+    echo "sdown.app 里有硬链接，更新插件解不开：" >&2
+    find "$app" -type f -links +1 >&2
+    exit 1
+  fi
+  mkdir -p "$updater_dir"
+  rm -f "$tgz" "$tgz.sig"
+  (cd "$(dirname "$app")" && COPYFILE_DISABLE=1 tar --no-mac-metadata -czf "$tgz" "$(basename "$app")")
+  bash "$ROOT/scripts/sign-update.sh" "$tgz" "$ver"
+  echo "更新包：${tgz}（$(du -h "$tgz" | cut -f1)）"
+else
+  echo "没有更新签名私钥（keys/updater.key），跳过应用内更新包签名"
 fi
 
 echo

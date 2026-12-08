@@ -37,10 +37,19 @@ import { clock } from "@/lib/format";
 import { useDelayed, useWideEnough } from "@/lib/hooks";
 import { notify } from "@/lib/notify";
 import { modKey, shortcut } from "@/lib/os";
+import {
+  hasOpenOverlay,
+  isMenuOrToggleTarget,
+  isTypingTarget,
+  seekMediaBy,
+  toggleMediaMute,
+  toggleMediaPlay,
+} from "@/lib/playerKeys";
 import { getPref, setPref } from "@/lib/prefs";
 import { clearParams, go, useRoute } from "@/lib/route";
 import { onEvent } from "@/lib/store";
 import { Icon, SiteIcon, TipIcon } from "@/parts";
+import { VideoCaptionOverlay } from "@/parts/VideoCaptionOverlay";
 import { siteKey, siteName, type Asset, type Cue, type CueHit, type LibPage, type NewFile } from "@/pages/library/model";
 import { Topbar } from "@/shell/Topbar";
 import "./quotes/quotes.css";
@@ -608,11 +617,15 @@ export function Quotes() {
       if (!typing && e.key === " " && activeItem) {
         if (!el?.closest("button, a, [role='button'], [role='checkbox'], [popover], [role='menu']")) {
           e.preventDefault();
-          window.dispatchEvent(
-            new CustomEvent("sdown-quicklook", {
-              detail: { assetId: activeItem.asset.id, startS: activeItem.startS },
-            }),
-          );
+          if (e.shiftKey) {
+            window.dispatchEvent(
+              new CustomEvent("sdown-quicklook", {
+                detail: { assetId: activeItem.asset.id, startS: activeItem.startS },
+              }),
+            );
+          } else {
+            window.dispatchEvent(new CustomEvent("sdown-quotes-toggle-play"));
+          }
           return;
         }
       }
@@ -1581,6 +1594,8 @@ function QuoteInspector({
   const [spanRange, setSpanRange] = useState<[number, number]>([-1, -1]);
   const [inSec, setInSec] = useState<number>(() => calcSliceBounds(a, item.startS, item.endS, padSec).start);
   const [outSec, setOutSec] = useState<number>(() => calcSliceBounds(a, item.startS, item.endS, padSec).end);
+  const [playTimeS, setPlayTimeS] = useState<number>(item.startS);
+  const [cuesOverride, setCuesOverride] = useState<Cue[] | null>(null);
 
   const [playing, setPlaying] = useState(false);
   const [mediaBad, setMediaBad] = useState(false);
@@ -1598,6 +1613,7 @@ function QuoteInspector({
     const def = calcSliceBounds(a, item.startS, item.endS, padSec);
     setInSec(def.start);
     setOutSec(def.end);
+    setPlayTimeS(item.startS);
     setBadgeSec(item.startS);
     setMediaBad(false);
 
@@ -1618,6 +1634,7 @@ function QuoteInspector({
   useEffect(() => {
     setPlaying(false);
     setMediaBad(false);
+    setCuesOverride(null);
   }, [a.id]);
 
   const applyPendingSeek = (el: HTMLMediaElement | null) => {
@@ -1645,6 +1662,54 @@ function QuoteInspector({
     }
     applyPendingSeek(mediaRef.current);
   };
+
+  // 台词快切详情播放器快捷键：无焦点空格/K 播停、←/→ ±5s、M 静音
+  useEffect(() => {
+    const toggleInline = () => {
+      if (!canStream || mediaBad) return;
+      if (!playing) {
+        seekPreviewTo(inSec);
+        return;
+      }
+      toggleMediaPlay(mediaRef.current);
+    };
+    const onCustom = () => toggleInline();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (isTypingTarget(e.target) || isMenuOrToggleTarget(e.target) || hasOpenOverlay()) return;
+      if (!playing || !canStream || mediaBad) return;
+      const lower = e.key.toLowerCase();
+      if (e.code === "Space" || e.key === " " || lower === "k") {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!e.repeat) toggleMediaPlay(mediaRef.current);
+        return;
+      }
+      if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        e.stopPropagation();
+        seekMediaBy(mediaRef.current, -5);
+        return;
+      }
+      if (e.key === "ArrowRight") {
+        e.preventDefault();
+        e.stopPropagation();
+        seekMediaBy(mediaRef.current, 5);
+        return;
+      }
+      if (lower === "m") {
+        e.preventDefault();
+        e.stopPropagation();
+        toggleMediaMute(mediaRef.current);
+      }
+    };
+    window.addEventListener("sdown-quotes-toggle-play", onCustom);
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      window.removeEventListener("sdown-quotes-toggle-play", onCustom);
+      window.removeEventListener("keydown", onKey, true);
+    };
+  }, [playing, canStream, mediaBad, inSec]);
 
   // 当前选中的基础台词起止（单句或连选多句上下文）
   const activeSpan = useMemo(() => {
@@ -1785,6 +1850,7 @@ function QuoteInspector({
                 playsInline
                 onLoadedMetadata={(e) => applyPendingSeek(e.currentTarget)}
                 onTimeUpdate={(e) => {
+                  setPlayTimeS(e.currentTarget.currentTime);
                   if (e.currentTarget.currentTime >= outSec + 0.15) {
                     e.currentTarget.pause();
                   }
@@ -1822,6 +1888,18 @@ function QuoteInspector({
               <div className="qt-stage-audio">
                 <Icon icon={FileVideoIcon} size={24} />
               </div>
+            )}
+
+            {playing && canStream && a.type === "video" && !mediaBad && (
+              <VideoCaptionOverlay
+                key={a.id}
+                assetId={a.id}
+                cues={cuesOverride ?? assetCues}
+                currentTime={playTimeS}
+                compact
+                enableShortcut={false}
+                onCuesUpdated={setCuesOverride}
+              />
             )}
 
             {!(playing && canStream && a.type === "video" && !mediaBad) && (

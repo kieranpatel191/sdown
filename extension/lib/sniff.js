@@ -7,9 +7,8 @@ const VIDEO_EXT = ['mp4', 'm4v', 'webm', 'mov', 'mkv', 'flv', 'avi', 'ogv'];
 const AUDIO_EXT = ['mp3', 'm4a', 'aac', 'flac', 'wav', 'ogg', 'oga', 'opus'];
 const IMAGE_EXT = ['jpg', 'jpeg', 'png', 'webp', 'avif', 'gif'];
 const HLS_EXT = ['m3u8'];
-const DASH_EXT = ['mpd'];
-/* 分片文件：单独下载没有意义，由 M3U8 / DASH 或整页下载负责 */
-const SKIP_EXT = ['ts', 'm4s', 'key', 'vtt', 'srt'];
+/* 分片和分段清单：单独下载没有意义，由 M3U8 或整页下载负责 */
+const SKIP_EXT = ['ts', 'm4s', 'mpd', 'key', 'vtt', 'srt'];
 /* 这些站点的视频是切成很多段的直链，交给 yt-dlp 按整页下载更稳，嗅探到的分段不列出来 */
 const SEGMENT_HOSTS = [/googlevideo\.com$/, /bilivideo\.(com|cn)$/, /akamaized\.net$/, /douyinvod\.com$/, /tiktokcdn/, /twimg\.com$/, /cdninstagram\.com$/, /fbcdn\.net$/, /vimeocdn\.com$/];
 
@@ -19,10 +18,12 @@ export const PAGE_SITES = [
   // B 站从海外访问会跳到带语言前缀的地址：bilibili.com/zh-Hans/video/…（2026-11-24 实测）
   { re: /^https?:\/\/(www\.|m\.)?bilibili\.com\/([a-z]{2}(-[A-Za-z]{2,4})?\/)?(video|bangumi)\/|^https?:\/\/b23\.tv\//, site: '哔哩哔哩' },
   { re: /^https?:\/\/(www\.)?douyin\.com\/(video|note)\/|^https?:\/\/v\.douyin\.com\//, site: '抖音' },
-  { re: /^https?:\/\/(www\.)?tiktok\.com\/@[^/]+\/video\//, site: 'TikTok' },
+  // 作者可以空着（插件在推荐流里只知道视频编号：tiktok.com/@/video/<编号>，yt-dlp 认）
+  { re: /^https?:\/\/(www\.)?tiktok\.com\/@[^/]*\/video\//, site: 'TikTok' },
   { re: /^https?:\/\/(www\.)?(x|twitter)\.com\/[^/]+\/status\//, site: 'X' },
   { re: /^https?:\/\/(www\.)?instagram\.com\/(p|reel|reels)\//, site: 'Instagram' },
   { re: /^https?:\/\/(www\.)?vimeo\.com\/\d+/, site: 'Vimeo' },
+  { re: /^https?:\/\/(www\.|web\.|m\.)?facebook\.com\/(reel\/\d|watch\/?\?v=\d|[^/]+\/videos\/\d)/, site: 'Facebook' },
   /* 大陆以外 xiaohongshu.com 会跳到 rednote.com；桌面端 detect.rs 的 canonical 会把链接换回 xiaohongshu.com 再交给 yt-dlp */
   { re: /^https?:\/\/(www\.)?(xiaohongshu|rednote)\.com\/(explore|discovery\/item)\//, site: '小红书' },
 ];
@@ -62,52 +63,6 @@ export function fileName(url) {
   } catch { return url; }
 }
 
-/* CDN 原图自动升级器：X(orig)、微博(large)、微信(去/640与webp)、Pinterest(originals)、知乎(_r)、小红书、OSS/COS/七牛 */
-export function upgradeImageUrl(raw) {
-  try {
-    const u = new URL(raw);
-    const h = u.hostname.toLowerCase();
-    if (h === 'pbs.twimg.com' && u.pathname.includes('/media/')) {
-      u.searchParams.set('name', 'orig');
-      return u.href;
-    }
-    if (h === 'sinaimg.cn' || h.endsWith('.sinaimg.cn')) {
-      u.pathname = u.pathname.replace(/\/(mw690|mw1024|orj360|orj480|bmiddle|thumbnail|thumb150|thumb180|wap720|wap360)\//, '/large/');
-      return u.href;
-    }
-    if (h.endsWith('.qpic.cn') && u.pathname.includes('/mmbiz')) {
-      u.pathname = u.pathname.replace(/\/640$/, '/0');
-      ['tp', 'wxfrom', 'wx_lazy', 'wx_co'].forEach(k => u.searchParams.delete(k));
-      return u.href;
-    }
-    if (h === 'i.pinimg.com') {
-      u.pathname = u.pathname.replace(/^\/\d+x\//, '/originals/');
-      return u.href;
-    }
-    if (h.endsWith('.zhimg.com')) {
-      u.pathname = u.pathname.replace(/_(720w|1080w|b|l|qhd|hd)(\.[a-z0-9]+)$/i, '_r$2');
-      u.search = '';
-      return u.href;
-    }
-    if (h.endsWith('.xhscdn.com') && u.pathname.includes('!')) {
-      u.pathname = u.pathname.slice(0, u.pathname.indexOf('!'));
-      u.search = '';
-      return u.href;
-    }
-    const qs = u.search.toLowerCase();
-    if (qs.includes('x-oss-process=') || qs.includes('imagemogr2') || qs.includes('imageview2') || qs.includes('x-tos-process=')) {
-      for (const k of [...u.searchParams.keys()]) {
-        const kl = k.toLowerCase();
-        if (kl.startsWith('x-oss-process') || kl.startsWith('imagemogr2') || kl.startsWith('imageview2') || kl.startsWith('x-tos-process')) {
-          u.searchParams.delete(k);
-        }
-      }
-      return u.href;
-    }
-    return u.href;
-  } catch { return raw; }
-}
-
 /* 请求 → {kind, ext} 或 null。kind: video / audio / image / hls */
 export function classify({ url, type, contentType, length, status }) {
   if (status && status >= 400) return null;
@@ -116,12 +71,9 @@ export function classify({ url, type, contentType, length, status }) {
   try { host = new URL(url).hostname; } catch { return null; }
   const ext = extOf(url);
   const ct = (contentType || '').split(';')[0].trim().toLowerCase();
-  if (SKIP_EXT.includes(ext) || ct === 'video/mp2t' || ct === 'video/iso.segment') return null;
+  if (SKIP_EXT.includes(ext) || ct === 'video/mp2t' || ct === 'video/iso.segment' || ct === 'application/dash+xml') return null;
   if (HLS_EXT.includes(ext) || ct === 'application/vnd.apple.mpegurl' || ct === 'application/x-mpegurl' || ct === 'audio/mpegurl') {
     return { kind: 'hls', ext: 'm3u8' };
-  }
-  if (DASH_EXT.includes(ext) || ct === 'application/dash+xml' || ct === 'application/vnd.ms-sstr+xml') {
-    return { kind: 'dash', ext: 'mpd' };
   }
   if (SEGMENT_HOSTS.some(r => r.test(host))) return null;
   if (VIDEO_EXT.includes(ext) || ct.startsWith('video/')) {
@@ -185,14 +137,33 @@ function attrs(s) {
   return out;
 }
 
-/* 剪贴板里的文字是不是一个能下载的链接 */
-export function isMediaLink(text) {
+/* 复制的文字里能下载的那条链接：一整段就是链接，或者 App「分享」复制出来的一小段文字（500 字以内、里面正好一条链接，
+ * 抖音网页版「分享 › 复制链接」复制出来的就是这种）。规则和 Captae 的 detect.rs extract_links、clipboard.rs is_media_link 一样。没有是 '' */
+export function mediaLinkIn(text) {
   const t = (text || '').trim();
-  if (!/^https?:\/\/\S+$/.test(t) || t.length > 2000) return false;
-  if (pageSite(t)) return true;
-  const ext = extOf(t);
-  return VIDEO_EXT.includes(ext) || AUDIO_EXT.includes(ext) || HLS_EXT.includes(ext);
+  if (!t || t.length > 2000) return '';
+  // 一整段就是一条干净的链接（没有空白、http(s):// 开头、没有中文标点）原样就是它；否则从里面取（App 分享出来的一小段文字）
+  const cjk = /[\u3000-\u303f\uff00-\uff65\u2018-\u201f\u2026]/;
+  const valid = x => { try { return new URL(x).hostname.includes('.'); } catch { return false; } };
+  let u = '';
+  if (!/\s/.test(t) && /^https?:\/\//i.test(t) && !cjk.test(t)) u = valid(t) ? t : '';
+  else {
+    if (/\s/.test(t) && [...t].length > 500) return '';
+    const L = [];
+    for (const m of t.matchAll(/https?:\/\/[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]+/gi)) {
+      let x = m[0].replace(/[.,;:!?'"\])]+$/, '');
+      if ((x.match(/\(/g) || []).length > (x.match(/\)/g) || []).length && m[0].slice(x.length).startsWith(')')) x += ')';
+      if (valid(x) && !L.includes(x)) L.push(x);
+    }
+    if (L.length !== 1) return '';
+    u = L[0];
+  }
+  if (!u) return '';
+  if (pageSite(u)) return u;
+  const ext = extOf(u);
+  return VIDEO_EXT.includes(ext) || AUDIO_EXT.includes(ext) || HLS_EXT.includes(ext) ? u : '';
 }
+export const isMediaLink = text => !!mediaLinkIn(text);
 
 export function clock(sec) {
   if (!sec || !isFinite(sec)) return '';

@@ -134,7 +134,12 @@ if [[ -x "$C/MacOS/N_m3u8DL-RE" ]]; then
   check_tool N_m3u8DL-RE "$C/MacOS/N_m3u8DL-RE" --version "0."
 fi
 if [[ -x "$C/MacOS/whisper-cli" ]]; then
-  check_tool whisper-cli "$C/MacOS/whisper-cli" --help "usage:"
+  w_out="$(${nobrew[@]+"${nobrew[@]}"} env -i PATH=/usr/bin:/bin HOME="$SANDBOX" "$C/MacOS/whisper-cli" --help 2>&1 | grep -m1 -i 'usage:' || true)"
+  if [[ -n "$w_out" ]] && codesign -v "$C/MacOS/whisper-cli" 2>/dev/null; then
+    pass "whisper-cli：${w_out}；codesign -v 通过"
+  else
+    fail "whisper-cli：跑不出帮助信息或签名未通过"
+  fi
 fi
 if [[ -x "$C/MacOS/BBDown" ]]; then
   check_tool BBDown "$C/MacOS/BBDown" --help "BBDown version" "TERM=xterm"

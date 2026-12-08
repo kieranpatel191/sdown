@@ -166,7 +166,7 @@ pub fn note_id(url: &str) -> Option<String> {
     let digits = |s: &str| (s.len() >= 6 && s.chars().all(|c| c.is_ascii_digit())).then(|| s.to_string());
     let segs: Vec<&str> = u.path_segments().map(|s| s.filter(|x| !x.is_empty()).collect()).unwrap_or_default();
     match segs.as_slice() {
-        ["note", id, ..] | ["share", "note", id, ..] => digits(id),
+        ["note", id, ..] | ["share", "note", id, ..] | ["share", "slides", id, ..] => digits(id),
         _ => None,
     }
 }
@@ -442,11 +442,22 @@ pub fn to_probed(detail: &Value, page: &str) -> Result<Probed, Failure> {
             let mut thumb = None;
             for (idx, img) in imgs.iter().enumerate() {
                 let num = format!("{:02}", idx + 1);
-                if let Some(u) = img.get("url_list").and_then(pick_url) {
+                let url_list = img.get("url_list").and_then(Value::as_array);
+                // 优先取 JPEG（兼容苹果实况照片配对与主流剪辑软件），再回退普通 URL
+                let picked = url_list
+                    .and_then(|arr| {
+                        arr.iter()
+                            .filter_map(Value::as_str)
+                            .find(|u| u.starts_with("http") && (u.contains(".jpeg") || u.contains(".jpg")))
+                            .map(str::to_string)
+                    })
+                    .or_else(|| img.get("url_list").and_then(pick_url));
+                let fallback = img.get("url_list").and_then(pick_url).filter(|f| picked.as_deref() != Some(f.as_str()));
+                if let Some(u) = picked {
                     if thumb.is_none() {
                         thumb = Some(u.clone());
                     }
-                    items.push(crate::model::GalleryItem { url: u, fallback_url: None, kind: "image".into(), name: num.clone() });
+                    items.push(crate::model::GalleryItem { url: u, fallback_url: fallback, kind: "image".into(), name: num.clone() });
                 }
                 if let Some(live_u) = img.get("video").and_then(|v| v.get("play_addr")).and_then(|p| p.get("url_list")).and_then(pick_url) {
                     items.push(crate::model::GalleryItem { url: live_u, fallback_url: None, kind: "video".into(), name: format!("{num}_live") });

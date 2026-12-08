@@ -1,20 +1,21 @@
-/* sdown 插件后台：
+/* Captae 插件后台：
  * 1. 旁听网络请求，记下每个标签页里出现的视频、声音、大图和 M3U8（只看，不拦）
- * 2. 通过 Native Messaging 和电脑上的 sdown 说话（app.captae.bridge），每分钟打一次招呼
+ * 2. 通过 Native Messaging 和电脑上的 Captae 说话（app.captae.bridge），每分钟打一次招呼
  * 3. 给工具栏面板（popup/，React 构建产物）和网页里的按钮提供数据
  * 4. 下载、读取信息时带上浏览器里这个网站的登录状态（cookies 和 User-Agent），见「登录状态」一节
+ * 5. Captae 登录窗口里的「在浏览器里登录」：在浏览器里登录好，把这个网站的 cookies 交回 Captae，见「在浏览器里登录」一节
  * 服务进程随时可能被浏览器停掉，标签页数据放在 storage.session 里。
  *
  * 失败的回复：{ok:false, e:一句话, code, fail?, reason?, login?}
  *   code 是宿主层面的（HOST_MISSING 没装 / HOST_BROKEN 装了但宿主起不来 / APP_NOT_RUNNING 没开 / HOST_GONE / TIMEOUT），
  *   或者桌面端分类过的错误码（need_login、drm……，这时 fail 里有 {code, message, raw, action}）。 */
-import { classify, parseM3U8, pageSite, canonicalPage, fileName, upgradeImageUrl, isMediaLink, clock, estBytes } from './lib/sniff.js';
+import { classify, parseM3U8, pageSite, canonicalPage, fileName, mediaLinkIn, clock, estBytes } from './lib/sniff.js';
 import { tr, tAny, setLang, lang, parseLang, browserLang } from './lib/i18n.js';
 import { synToken, normalize, imageUrls, bigUrl } from './lib/xcard.js';
 
-/* 界面语言：跟 sdown 实际用的语言（hello 回复的 lang：设置里选的，跟随系统时是系统语言）。插件里的错误说法、任务记录是 sdown 生成的，
- * 同一种语言才不混。电脑上没有 sdown、从没连上过时用浏览器的界面语言。
- * 记在 storage.local 的 lang 里：网页部件、面板打开时用（get-settings、lang），连不上 sdown 时沿用上次的 */
+/* 界面语言：跟 Captae 实际用的语言（hello 回复的 lang：设置里选的，跟随系统时是系统语言）。插件里的错误说法、任务记录是 Captae 生成的，
+ * 同一种语言才不混。电脑上没有 Captae、从没连上过时用浏览器的界面语言。
+ * 记在 storage.local 的 lang 里：网页部件、面板打开时用（get-settings、lang），连不上 Captae 时沿用上次的 */
 const langReady = (async () => {
   const { lang: l } = await chrome.storage.local.get('lang');
   await setLang(l || browserLang());
@@ -56,7 +57,7 @@ function withTab(tabId, fn) {
   return next;
 }
 
-/* ---------------- 工具栏图标：数量角标；sdown 没开时灰掉并加一个橙点，不显示数量 ---------------- */
+/* ---------------- 工具栏图标：数量角标；Captae 没开时灰掉并加一个橙点，不显示数量 ---------------- */
 /* ok 连着 / off 装了没开 / nohost 没装（找不到宿主清单）/ broken 装了但宿主起不来（reason 说明原因）；
  * 服务进程刚醒来时还不知道（null），先按连着处理，打完招呼再改 */
 let conn = null, connReason = '';
@@ -69,7 +70,7 @@ async function badge(tabId, t) {
     await chrome.action.setBadgeText({ tabId, text: !offline() && n ? String(n) : '' });
     await chrome.action.setBadgeBackgroundColor({ tabId, color: '#007aff' });
     await chrome.action.setBadgeTextColor?.({ tabId, color: '#ffffff' });
-    await chrome.action.setTitle({ tabId, title: conn === 'nohost' ? tr('sdown：电脑上还没有 sdown') : conn === 'broken' ? tr('sdown：连不上，点开看看怎么修') : conn === 'off' ? tr('sdown：没有打开') : n ? tr('sdown：这个页面有{n}个可以下载', { n }) : tr('sdown：这个页面没有可下载的内容') });
+    await chrome.action.setTitle({ tabId, title: conn === 'nohost' ? tr('Captae：电脑上还没有 Captae') : conn === 'broken' ? tr('Captae：连不上，点开看看怎么修') : conn === 'off' ? tr('Captae：没有打开') : n ? tr('Captae：这个页面有{n}个可以下载', { n }) : tr('Captae：这个页面没有可下载的内容') });
   } catch { /* 标签页已经关了 */ }
 }
 
@@ -190,8 +191,7 @@ async function onMedia(tabId, url, c, length, contentType) {
   try { tab = await chrome.tabs.get(tabId); } catch { return; }
   const added = await withTab(tabId, t => {
     if (!t.url) { t.url = tab.url; t.title = tab.title; }
-    const rawClean = url.split('#')[0];
-    const clean = c.kind === 'image' ? upgradeImageUrl(rawClean) : rawClean;
+    const clean = url.split('#')[0];
     if (t.items.some(i => i.url === clean)) return null;
     // 有整页下载的网站，只补收大图
     if (t.items.some(i => i.src === 'page') && c.kind !== 'image') return null;
@@ -199,12 +199,11 @@ async function onMedia(tabId, url, c, length, contentType) {
     if (hls && !hls.master && t.items.some(i => (i.variants || []).some(v => v.uri === clean))) return null;
     if (hls && hls.master) t.items = t.items.filter(i => !hls.variants.some(v => v.uri === i.url));
     if (t.items.length >= MAX_ITEMS) return null;
-    const isStream = c.kind === 'hls' || c.kind === 'dash';
     const it = {
       id: 'i' + Math.random().toString(36).slice(2, 9),
-      src: 'sniff', kind: isStream ? 'video' : c.kind, hls: c.kind === 'hls', dash: c.kind === 'dash', ext: c.ext,
-      // M3U8 / MPD 的文件名多半是 master.m3u8、manifest.mpd，看不出是什么：用网页标题
-      name: isStream && cleanTitle(tab.title) ? cleanTitle(tab.title) : fileName(clean), url: clean, size: length || 0, contentType,
+      src: 'sniff', kind: c.kind === 'hls' ? 'video' : c.kind, hls: c.kind === 'hls', ext: c.ext,
+      // M3U8 的文件名多半是 master.m3u8、index.m3u8，看不出是什么：用网页标题
+      name: c.kind === 'hls' && cleanTitle(tab.title) ? cleanTitle(tab.title) : fileName(clean), url: clean, size: length || 0, contentType,
       host: new URL(clean).hostname,
       dur: hls && hls.duration ? clock(hls.duration) : '',
       variants: hls && hls.master ? hls.variants.map(v => ({ p: v.p, h: v.h, uri: v.uri, bytes: v.bytes || 0, audio: v.audio })) : [],
@@ -219,7 +218,7 @@ async function onMedia(tabId, url, c, length, contentType) {
   chrome.tabs.sendMessage(tabId, { t: 'items-changed' }).catch(() => {});
   // 告诉桌面端，侧栏「浏览器里发现的」会出现它（桌面端没开就算了）
   if (added.kind !== 'image') {
-    // 类型说明（「在线视频」「MP4 视频」）桌面端直接显示，按界面语言写（和 sdown 是同一种语言）
+    // 类型说明（「在线视频」「MP4 视频」）桌面端直接显示，按界面语言写（和 Captae 是同一种语言）
     await langReady;
     native('sniffed', { item: toSniffed(added, tab) }).catch(() => {});
   }
@@ -227,17 +226,17 @@ async function onMedia(tabId, url, c, length, contentType) {
 
 function toSniffed(it, tab) {
   return {
-    t: it.name, m: it.dash ? 'DASH 视频' : it.hls ? tr('在线视频') : it.kind === 'audio' ? tr('音频') : tr('{ext}视频', { ext: (it.ext || 'mp4').toUpperCase() }),
-    host: it.host, url: it.url, i: (it.hls || it.dash) ? 'list' : it.kind === 'audio' ? 'music' : 'film',
+    t: it.name, m: it.hls ? tr('在线视频') : it.kind === 'audio' ? tr('音频') : tr('{ext}视频', { ext: (it.ext || 'mp4').toUpperCase() }),
+    host: it.host, url: it.url, i: it.hls ? 'list' : it.kind === 'audio' ? 'music' : 'film',
     page_url: tab.url || '', page_title: tab.title || '', size: it.size || null, content_type: it.contentType || null,
     variants: (it.variants || []).map(v => v.p), headers: tab.url ? { Referer: tab.url } : {}, at: Date.now(),
   };
 }
 
-/* ---------------- 和 sdown 说话 ---------------- */
+/* ---------------- 和 Captae 说话 ---------------- */
 let port = null, seq = 0;
 const pending = new Map();
-/* 上一次连接失败的原因：missing 没有宿主清单 / forbidden 清单里没有这个插件 / exited 宿主一启动就退出了（sdown 被挪走、删掉） */
+/* 上一次连接失败的原因：missing 没有宿主清单 / forbidden 清单里没有这个插件 / exited 宿主一启动就退出了（Captae 被挪走、删掉） */
 let hostFail = '';
 
 function hostError(code, reason) {
@@ -303,13 +302,17 @@ function browserName() {
   return 'chrome';
 }
 
-/* ok：sdown 开着；off：装了但没开；nohost：电脑上没装；broken：装了但连接程序起不来。顺便让桌面端知道插件在。 */
+/* ok：Captae 开着；off：装了但没开；nohost：电脑上没装；broken：装了但连接程序起不来。顺便让桌面端知道插件在。 */
 async function connState() {
   let r;
   try {
-    const h = await native('hello', { version: VERSION, browser: browserName() }, 4000);
-    r = { conn: h.app ? 'ok' : 'off', clipboardApp: !!h.clipboard, hostVersion: h.version || '' };
+    // 最多等 10 秒：Captae 开着但正忙时，宿主要问它几次（native_host.rs 的 connect_patient，最多约 7 秒）才回话。
+    // 原来只等 4 秒，机器很忙时开着的 Captae 会被当成「没有打开」，跟着换版本（followApp）也要拖到下一分钟。Captae 真没开时宿主马上就回
+    // caps：这个插件会做的事（login：在浏览器里登录），桌面端据此决定登录窗口里的按钮能不能用浏览器
+    const h = await native('hello', { version: VERSION, browser: browserName(), caps: ['login'] }, 10000);
+    r = { conn: h.app ? 'ok' : 'off', clipboardApp: !!h.clipboard, hostVersion: h.version || '', appVersion: h.appVersion || '' };
     syncLang(h.lang).catch(() => {});
+    followApp(h.appVersion || h.version || '').catch(() => {});
   } catch (e) {
     if (e.code === 'HOST_MISSING') r = { conn: 'nohost' };
     else if (e.code === 'HOST_BROKEN') r = { conn: 'broken', reason: e.reason || connReason };
@@ -320,21 +323,50 @@ async function connState() {
   return r;
 }
 
+/* 「1.10.2」比「1.9.0」新：按点分开逐段比数字 */
+function newerVersion(a, b) {
+  const x = String(a).split('.').map(n => parseInt(n, 10) || 0), y = String(b).split('.').map(n => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+  return false;
+}
+
+/* Captae 更新以后插件跟着换（docs/DESIGN.md 第 15 节）：插件是「加载已解压」装的，文件夹在 Captae 的安装包里，
+ * Captae 换成新版以后文件夹里已经是新文件，但浏览器里跑的还是旧代码。Captae 比插件新时从文件夹重新加载一次；
+ * 同一个版本只试一次：重新加载以后还是旧的（从别的文件夹装的），记下 stale，工具栏面板里说明怎么更新 */
+async function followApp(appVersion) {
+  const { reloadedFor } = await chrome.storage.local.get('reloadedFor');
+  // 已经换到这一版（或更新的）了：记号不要了。不然装回旧版的 Captae 再更新一次，碰上同一个版本号就不再重新加载
+  if (reloadedFor && !newerVersion(reloadedFor, VERSION)) await chrome.storage.local.remove('reloadedFor');
+  if (!appVersion || !newerVersion(appVersion, VERSION)) {
+    await chrome.storage.local.remove('stale');
+    return;
+  }
+  const self = chrome.management && chrome.management.getSelf ? await chrome.management.getSelf().catch(() => null) : null;
+  if (self && self.installType === 'development' && reloadedFor !== appVersion) {
+    await chrome.storage.local.set({ reloadedFor: appVersion });
+    chrome.runtime.reload();
+    return;
+  }
+  await chrome.storage.local.set({ stale: appVersion });
+}
+
 /* 浏览器开着就每分钟打一次招呼：桌面端据此显示「插件已连上」，工具栏图标也跟着变 */
 chrome.alarms.create('ping', { periodInMinutes: 1 });
 chrome.alarms.onAlarm.addListener(a => { if (a.name === 'ping') connState(); });
 chrome.runtime.onStartup.addListener(() => connState());
 
 /* ---------------- 设置 ---------------- */
-/* qpref：用户上次选的清晰度；没选过是空的，界面默认选「推荐」那档（1080p 及以下最高的） */
-const DEF = { inj: true, intro: false, qpref: '' };
+/* qpref：用户上次选的清晰度；没选过是空的，界面默认选「推荐」那档（1080p 及以下最高的）
+ * xorig：X 帖子图片卡片是否按原始比例完整显示（默认 false：填满宫格）
+ * xtheme：X 帖子图片卡片上次选的配色（'light' | 'dark'；空时跟随网页浅深） */
+const DEF = { inj: true, intro: false, qpref: '', xorig: false, xtheme: '' };
 async function settings() { await langReady; return { ...DEF, ...(await chrome.storage.local.get(Object.keys(DEF))), lang: lang() }; }
 
 /* ---------------- 登录状态（规则见 docs/DESIGN.md 第 5 节「浏览器插件带来的」） ----------------
- * 下载、读取信息时把浏览器里的 cookies 和 User-Agent 一起交给 sdown，要登录才能看的视频也能下。取两组再去重：
+ * 下载、读取信息时把浏览器里的 cookies 和 User-Agent 一起交给 Captae，要登录才能看的视频也能下。取两组再去重：
  *   - 标签页网址的主域名（www.bilibili.com → bilibili.com）
  *   - 要下载的媒体地址的主机名（M3U8、直链常在 CDN 上，比如 upos-sz-mirror.bilivideo.com）
- * 只在发消息那一刻读，发完就丢：不存进 chrome.storage、不写日志、不在界面上显示。YouTube 也照发，由 sdown 决定什么时候用。
+ * 只在发消息那一刻读，发完就丢：不存进 chrome.storage、不写日志、不在界面上显示。YouTube 也照发，由 Captae 决定什么时候用。
  * 面板里「带上这个网站的登录状态」按网站记：关掉的网站（主域名）记在 storage.local 的 loginOff 里，默认都开。 */
 
 /* 两级的公共后缀（co.uk、com.cn、ne.jp……）：最后一段是两个字母的国家代码、倒数第二段是这些通用词时，主域名取三段 */
@@ -386,7 +418,30 @@ async function storeOf(tabId) {
 }
 
 const COOKIE_KEYS = ['name', 'value', 'domain', 'path', 'secure', 'httpOnly', 'hostOnly', 'expirationDate'];
-/** 给要发给 sdown 的消息 msg 加上 cookies 和 user_agent（下载放在 req 里，读取信息放在顶层），返回这次的情况：
+/** 这几个域名（连子域名）的 cookies，去掉重复的，只留 keys 里的字段。storeId：标签页所在的 cookie 存储（没有就是默认的）。
+ *  parents：再加上会发给这个主机的上级域名的（video.example.com 的登录 cookie 常设在 .example.com 上，按 domain 取不到） */
+async function cookiesOf(domains, storeId, keys = COOKIE_KEYS, parents = false) {
+  const seen = new Set();
+  const cookies = [];
+  const st = storeId ? { storeId } : {};
+  for (const domain of domains) {
+    let got = [];
+    try { got = await chrome.cookies.getAll({ domain, ...st }); } catch { /* 读不到就当没有 */ }
+    if (parents) {
+      try { got = got.concat(await chrome.cookies.getAll({ url: `https://${domain}/`, ...st })); } catch { /* 同上 */ }
+    }
+    for (const c of got) {
+      const k = `${c.name}\t${c.domain}\t${c.path}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      const o = {};
+      for (const f of keys) if (c[f] !== undefined) o[f] = c[f];
+      cookies.push(o);
+    }
+  }
+  return cookies;
+}
+/** 给要发给 Captae 的消息 msg 加上 cookies 和 user_agent（下载放在 req 里，读取信息放在顶层），返回这次的情况：
  *  sent 带上了 / off 面板里关了这个网站 / none 这个网站没有 cookies（或不是网页）。
  *  cookies 只放进这条消息，函数结束就没有别的引用了。 */
 async function withLogin(msg, tabId, tab, mediaUrl) {
@@ -394,21 +449,7 @@ async function withLogin(msg, tabId, tab, mediaUrl) {
   if (site && (await loginOff())[site]) return 'off';
   const domains = [...new Set([site, hostOf(mediaUrl)].filter(Boolean))];
   if (!domains.length) return 'none';
-  const storeId = await storeOf(tabId);
-  const seen = new Set();
-  const cookies = [];
-  for (const domain of domains) {
-    let got = [];
-    try { got = await chrome.cookies.getAll(storeId ? { domain, storeId } : { domain }); } catch { /* 读不到就当没有 */ }
-    for (const c of got) {
-      const k = `${c.name}\t${c.domain}\t${c.path}`;
-      if (seen.has(k)) continue;
-      seen.add(k);
-      const o = {};
-      for (const f of COOKIE_KEYS) if (c[f] !== undefined) o[f] = c[f];
-      cookies.push(o);
-    }
-  }
+  const cookies = await cookiesOf(domains, await storeOf(tabId));
   if (!cookies.length) return 'none';
   msg.cookies = cookies;
   msg.user_agent = navigator.userAgent;
@@ -416,6 +457,96 @@ async function withLogin(msg, tabId, tab, mediaUrl) {
 }
 /** 失败也带上这次有没有带登录状态：网页上的卡片据此说下一步（比如「面板里的开关关着」） */
 const withState = login => e => { throw Object.assign(e instanceof Error ? e : new Error(String(e)), { login }); };
+
+/* ---------------- 在浏览器里登录 ----------------
+ * Captae 登录窗口里的网页用不了通行密钥和浏览器里存的密码（macOS 只给浏览器开放），工具条上有「在浏览器里登录」：
+ * Captae 用这家浏览器打开 popup/login.html#<令牌>，那一页拿令牌来报到（login-begin，经宿主交给 Captae，回要打开的登录页、要交哪些域名），
+ * 这里记下「正在等登录」，那一页再跳到登录页。等待期间，登录页那个标签页（或者打开了这几个域名的标签页）换网址、载入完时，
+ * 外加服务进程醒着时每 2 秒，读这几个域名的 cookies，和上次交的不一样就交给 Captae（login-cookies）。
+ * Captae 看到登录好了回 done；令牌作废（这一次结束了、点了「回到这里登录」、Captae 关了）回 LOGIN_GONE：都不再等。30 分钟没登录好也不等了。
+ * cookies 只交给本机的 Captae、只交这几个域名的；「正在等登录」只记令牌和域名（storage.session，浏览器关了就没了），不记 cookies */
+const LOGIN_WAIT = 'loginWait';
+const LOGIN_MS = 30 * 60e3;
+/* 正在等的那一次 {token, domains, tabId, until}，null = 没在等 */
+let loginW = null;
+let loginTimer = null, loginSig = '', loginBusy = false, loginAgain = false;
+
+/* 服务进程醒来时接着等（浏览器随时可能停掉服务进程） */
+const loginReady = chrome.storage.session.get(LOGIN_WAIT).then(v => {
+  const w = v[LOGIN_WAIT];
+  if (w && w.until > Date.now()) { loginW = w; loginLoop(); }
+}).catch(() => {});
+
+/** 过渡页拿令牌来报到：问 Captae 这次登录哪个网站，记下来，马上交一次现有的 cookies（浏览器里本来就登录着时这一下就好了），回要跳去的登录页 */
+async function loginBegin(token, tabId) {
+  await loginReady;
+  const r = await native('login-begin', { token }, 15000);
+  loginW = { token, domains: Array.isArray(r.domains) ? r.domains.map(String) : [], tabId, until: Date.now() + LOGIN_MS };
+  loginSig = '';
+  await chrome.storage.session.set({ [LOGIN_WAIT]: loginW });
+  loginTick();
+  loginLoop();
+  return { url: r.url, name: r.name };
+}
+
+function loginLoop() {
+  if (!loginTimer) loginTimer = setInterval(loginTick, 2000);
+}
+
+async function loginStop() {
+  loginW = null;
+  loginSig = '';
+  if (loginTimer) { clearInterval(loginTimer); loginTimer = null; }
+  await chrome.storage.session.remove(LOGIN_WAIT).catch(() => {});
+}
+
+/** cookies 的指纹：和上次交的比一比，没变就不再交（只在内存里，不存） */
+async function cookieSig(list) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(list)));
+  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** 读一次这几个域名的 cookies，变了就交给 Captae。同一时间只跑一个，跑的时候又有人叫就跑完再来一次 */
+async function loginTick() {
+  if (loginBusy) { loginAgain = true; return; }
+  loginBusy = true;
+  const w = loginW;
+  try {
+    if (!w) return;
+    if (w.until < Date.now()) { await loginStop(); return; }
+    // 带上 sameSite：Captae 照原样写进登录窗口的存储；连上级域名的一起取（Captae 那边按网站的域名再筛一次）
+    const cookies = await cookiesOf(w.domains, await storeOf(w.tabId), [...COOKIE_KEYS, 'sameSite'], true);
+    const sig = await cookieSig(cookies);
+    if (sig === loginSig) return;
+    const r = await native('login-cookies', { token: w.token, cookies }, 20000);
+    if (loginW !== w) return;
+    loginSig = sig;
+    if (r && r.done) await loginStop();
+  } catch (e) {
+    // Captae 一时没回话（正忙、超时）：下一次再交；这一次已经结束、Captae 关了、宿主没装：不再等。
+    // 只停这一轮：等回话的时候用户可能已经点了新的一次「在浏览器里登录」，上一轮迟到的 LOGIN_GONE 不能把新的也停掉
+    if (['LOGIN_GONE', 'APP_NOT_RUNNING', 'HOST_MISSING'].includes(e && e.code) && loginW === w) await loginStop();
+  } finally {
+    loginBusy = false;
+    if (loginAgain) { loginAgain = false; loginTick(); }
+  }
+}
+
+function hostIn(url, domains) {
+  try {
+    const h = new URL(url).hostname;
+    return domains.some(d => h === d || h.endsWith('.' + d));
+  } catch { return false; }
+}
+
+/* 等登录期间：登录页那个标签页、或者打开了这几个域名的标签页换网址、载入完，马上看一次（登录好多半会跳一次页面） */
+chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
+  if (!info.url && info.status !== 'complete') return;
+  loginReady.then(() => {
+    const w = loginW;
+    if (w && (tabId === w.tabId || hostIn(tab.url || '', w.domains))) loginTick();
+  });
+});
 
 /* ---------------- 下载 / 发给 AI ---------------- */
 /* 清晰度选择 ch：
@@ -442,6 +573,8 @@ function request(it, tab, ch = {}) {
   else if (q !== 'best' && it.src === 'page') r.quality = q;
   // 正在直播：用户点了「从现在开始录」
   if (ch.live) r.record_live = true;
+  // 多视频的帖子里只下网页上那一个（content.js 的 verify 对上的那一条，从 1 开始）
+  if (ch.item) r.playlist_item = ch.item;
   const v = it.hls ? pickVariant(it, ch) : null;
   if (v) {
     // 选了哪一路就直接给那一路，不再让桌面端等选择；
@@ -462,8 +595,8 @@ async function tabInfo(tabId) {
   try { return await chrome.tabs.get(tabId); } catch { return { url: '', title: '' }; }
 }
 
-/* 交给 sdown 最多等多久：宿主在 sdown 一时忙得没回话时会多等一会儿，没开时先把它打开（最多十来秒）。
- * 原来是默认的 30 秒：有一次 sdown 过了 50 多秒才收下，面板那一行先因为「超时」悄悄回到了「可以下载」（第三轮插件回归 t4 的偶发问题） */
+/* 交给 Captae 最多等多久：宿主在 Captae 一时忙得没回话时会多等一会儿，没开时先把它打开（最多十来秒）。
+ * 原来是默认的 30 秒：有一次 Captae 过了 50 多秒才收下，面板那一行先因为「超时」悄悄回到了「可以下载」（第三轮插件回归 t4 的偶发问题） */
 const DL_WAIT = 120000;
 
 async function download(tabId, itemId, ch) {
@@ -482,7 +615,9 @@ async function downloadUrl(tabId, url, ch) {
   const tab = await tabInfo(tabId);
   url = canonicalPage(url);
   const isPage = url === canonicalPage(tab.url || '');
-  const it = { url, src: isPage ? 'page' : 'link', hls: /\.m3u8(\?|$)/i.test(url), variants: [] };
+  // 信息流里别的帖子（X 首页上的一条、小红书弹窗里的笔记）：也是整页交给下载引擎（清晰度按高度选），只是不算这个标签页那一行
+  const asPage = isPage || !!pageSite(url);
+  const it = { url, src: asPage ? 'page' : 'link', hls: /\.m3u8(\?|$)/i.test(url), variants: [] };
   const req = request(it, tab, ch);
   if (!isPage) req.page_title = null;
   const login = await withLogin(req, tabId, tab, req.url);
@@ -578,7 +713,8 @@ async function tabMedia(tabId) {
     || null;
 }
 
-async function share(tabId, itemId, url) {
+/* 发给 AI。item：多视频的帖子里只发第几个（content.js 比对过网页上的是哪一个），Captae 下载时带 --playlist-items */
+async function share(tabId, itemId, url, item) {
   const tab = await tabInfo(tabId);
   let target = url, title = tab.title;
   if (itemId) {
@@ -586,9 +722,20 @@ async function share(tabId, itemId, url) {
     if (it) { target = it.url; title = it.src === 'page' ? it.name : tab.title; }
   }
   const opts = { url: canonicalPage(target || tab.url), page_title: title, headers: tab.url ? { Referer: tab.url } : {} };
-  // 带上这个网站的登录状态（和下载同一套取法、同一个开关，cookies 放在 opts 里）：sdown 交给按网址下载那一步，只用这一次
+  if (Number.isInteger(item) && item > 0) opts.playlist_item = item;
+  // 带上这个网站的登录状态（和下载同一套取法、同一个开关，cookies 放在 opts 里）：Captae 交给按网址下载那一步，只用这一次
   const login = await withLogin(opts, tabId, tab, opts.url);
   const r = await native('share', { opts }).catch(withState(login));
+  return { ...r, login };
+}
+
+/* 菜单「字幕」那一节：按网址只下网站上的一条字幕（Captae 的后台任务，回 {task}，网页卡片用 task 轮询）。
+ * 带上这个网站的登录状态（同一套取法、同一个开关）：B 站的 CC、AI 字幕要登录 */
+async function subs(tabId, url, code, title, translate) {
+  const tab = await tabInfo(tabId);
+  const opts = { url: canonicalPage(url || tab.url), code: String(code || ''), title: title || null, translate: !!translate };
+  const login = await withLogin(opts, tabId, tab, opts.url);
+  const r = await native('subs', { opts }).catch(withState(login));
   return { ...r, login };
 }
 
@@ -599,8 +746,7 @@ function addFromDom(t, media) {
   const pageSiteOn = t.items.some(i => i.src === 'page');
   for (const m of media.slice(0, 40)) {
     if (!m || !/^https?:/.test(m.url || '') || t.items.length >= MAX_ITEMS) continue;
-    const rawClean = m.url.split('#')[0];
-    const clean = m.kind === 'image' ? upgradeImageUrl(rawClean) : rawClean;
+    const clean = m.url.split('#')[0];
     if (t.items.some(i => i.url === clean || (i.variants || []).some(v => v.uri === clean))) continue;
     // 整页下载的网站：视频交给下载引擎，封面已经按网页声明的列了，网页元素里的图多半是同一张封面换了尺寸，不再补
     if (pageSiteOn) continue;
@@ -639,9 +785,16 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
         if (media) { await withTab(tabId, t => addFromDom(t, media)); badge(tabId); }
         const [c, t, s] = await Promise.all([connState(), getTab(tabId), settings()]);
         const tab = await tabInfo(tabId);
-        return { ...c, items: t.items, dl: t.dl, qual: t.qual, settings: s, login: await loginSetting(tabId), page: { title: tab.title || t.title, url: tab.url || t.url, favIconUrl: tab.favIconUrl || '' } };
+        // stale：Captae 比插件新、重新加载也没换过来（插件是从别的文件夹装的），面板里提示
+        const { stale } = await chrome.storage.local.get('stale');
+        return { ...c, stale: stale || '', version: VERSION, items: t.items, dl: t.dl, qual: t.qual, settings: s, login: await loginSetting(tabId), page: { title: tab.title || t.title, url: tab.url || t.url, favIconUrl: tab.favIconUrl || '' } };
       }
       case 'login': return setLogin(tabId, m.on !== false);
+      case 'login-begin': {
+        // 只认插件自己的过渡页（popup/login.html）发来的：网页里的内容脚本不能替用户发起
+        if (!String(sender.url || '').startsWith(chrome.runtime.getURL('popup/login.html'))) throw new Error('login-begin: not from the login page');
+        return loginBegin(String(m.token || ''), sender.tab ? sender.tab.id : null);
+      }
       case 'page': {
         // 内容脚本报上来的页面信息：封面、真实标题、主视频时长
         await withTab(tabId, t => {
@@ -653,12 +806,6 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
         });
         badge(tabId);
         return true;
-      }
-      case 'page-sniff': {
-        if (tabId == null || tabId < 0 || !m.url) return false;
-        const c = classify({ url: m.url, type: 'xmlhttprequest', contentType: m.contentType || '', length: 0, status: 200 });
-        if (c) onMedia(tabId, m.url, c, 0, m.contentType || '');
-        return !!c;
       }
       case 'dims': await withTab(tabId, t => { const i = t.items.find(i => i.id === m.itemId); if (i) i.dims = m.dims; }); return true;
       case 'qual':
@@ -677,7 +824,8 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
       }
       case 'tab-media': return tabMedia(tabId);
       case 'jobs': return native('jobs', { ids: m.ids });
-      case 'share': return share(tabId, m.itemId, m.url);
+      case 'share': return share(tabId, m.itemId, m.url, m.item);
+      case 'subs': return subs(tabId, m.url, m.code, m.title, m.translate);
       case 'task': return native('task', { task: m.id });
       case 'task-cancel': return native('task-cancel', { task: m.id });
       case 'recopy': return native('recopy', { task: m.id });
@@ -685,12 +833,13 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
       case 'settings': await chrome.storage.local.set(m.patch || {}); broadcastSettings(); return settings();
       case 'get-settings': return settings();
       case 'lang': await langReady; return lang();
-      // 网页里复制了东西：是视频链接就让宿主记下来（不弹任何东西；1 分钟内打开 sdown 时它来问，见 content.js 末尾）
+      // 网页里复制了东西：是视频链接就让宿主记下来（不弹任何东西；1 分钟内打开 Captae 时它来问，见 content.js 末尾）
       // X 帖子做成图片：帖子数据和卡片里的图片（lib/xcard.js）
       case 'x-post': return xPost(m.id);
       // 文章存成 Markdown 时下载配图：后台取不受网页跨域的限制
       case 'fetch-data': return fetchData(m.url);
-      case 'copied': if (isMediaLink(m.text)) await native('copied', { url: String(m.text).trim() }, 5000).catch(() => {}); return {};
+      case 'conn': return connState();
+      case 'copied': { const u = mediaLinkIn(m.text); if (u) await native('copied', { url: u }, 5000).catch(() => {}); return {}; }
       default: throw new Error('unknown ' + m.t);
     }
   })().then(v => reply({ ok: true, v }), e => reply({ ok: false, e: e.message, code: e.code, fail: e.fail, reason: e.reason, login: e.login }));
@@ -717,8 +866,18 @@ async function xPost(id) {
   if (!r) throw Object.assign(new Error(tr('连不上 X')), { code: 'X_OFFLINE' });
   const p = normalize(r.ok ? await r.json().catch(() => null) : null);
   if (!p) throw Object.assign(new Error(tr('读不到这条帖子')), { code: 'X_UNAVAILABLE' });
+  const urls = imageUrls(p);
   const imgs = {};
-  await Promise.all(imageUrls(p).map(async u => { imgs[u] = await fetchData(bigUrl(u)).catch(() => fetchData(u)).catch(() => ''); }));
+  // 超过 4 张时格子小，配图取 medium（最长边 1200）就够画；20 张都取 large（2048）时这一条消息可能有几十 MB，插件消息有上限
+  const big = p.media.length > 4 ? u => bigUrl(u).replace(/([?&]name=)large\b/, '$1medium') : bigUrl;
+  let next = 0;
+  const worker = async () => {
+    while (next < urls.length) {
+      const u = urls[next++];
+      imgs[u] = await fetchData(big(u)).catch(() => fetchData(u)).catch(() => '');
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(6, urls.length) }, worker));
   return { post: p, imgs };
 }
 
@@ -731,8 +890,8 @@ async function broadcastSettings() {
 async function menus() {
   await langReady;
   await chrome.contextMenus.removeAll();
-  chrome.contextMenus.create({ id: 'captae-dl', title: tr('用 sdown 下载'), contexts: ['link', 'video', 'audio', 'image'] });
-  chrome.contextMenus.create({ id: 'captae-ai', title: tr('用 sdown 发给 AI'), contexts: ['link', 'video', 'page'] });
+  chrome.contextMenus.create({ id: 'captae-dl', title: '用 sdown 下载', contexts: ['link', 'video', 'audio', 'image'] });
+  chrome.contextMenus.create({ id: 'captae-ai', title: '用 sdown 发给 AI', contexts: ['link', 'video', 'page'] });
   // X 帖子：帖子的链接上、帖子页面上
   const X = ['*://x.com/*/status/*', '*://twitter.com/*/status/*', '*://mobile.x.com/*/status/*'];
   chrome.contextMenus.create({ id: 'captae-ximg', title: tr('把这条帖子做成图片'), contexts: ['link'], targetUrlPatterns: X });

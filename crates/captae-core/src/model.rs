@@ -150,9 +150,12 @@ pub struct AddRequest {
     /// 建议保存文件名（直链无后缀或视频号 stodownload 链接用）
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub filename: Option<String>,
-    /// 自定义时间段裁剪下载（例如 "00:01:20-00:03:45" -> yt-dlp --download-sections）
+    /// 自定义时间段裁剪下载（兼容旧字段，优先使用结构化 `section`）
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clip_range: Option<String>,
+    /// 只下一段（结构化起止秒数 + 可选精确到帧；网页视频走 yt-dlp `--download-sections`，直链/M3U8 下完自动无损截段并删整片）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section: Option<Section>,
     /// 单任务覆盖：是否内嵌软字幕
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub embed_subs: Option<bool>,
@@ -168,6 +171,93 @@ pub struct AddRequest {
     /// 单任务覆盖：强制指定引擎（"auto" | "yt-dlp" | "re" | "bbdown" | "gallery-dl"）
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub engine_override: Option<String>,
+}
+
+/// 只下视频里的一段：开始、结束（秒）。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Section {
+    pub start: f64,
+    /// 不写就下到最后
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub end: Option<f64>,
+    /// 精确到帧（重新编码，慢）；否则按关键帧切，快，起点可能提前一点
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub precise: bool,
+}
+
+impl Section {
+    /// 读一个时间：`83`、`83.5`、`1:23`、`01:02:03`、`1:23.5`。读不了返回 None
+    pub fn parse_time(s: &str) -> Option<f64> {
+        let s = s.trim();
+        if s.is_empty() {
+            return None;
+        }
+        let parts: Vec<&str> = s.split([':', '：']).collect();
+        if parts.len() > 3 {
+            return None;
+        }
+        let mut total = 0.0;
+        for (i, p) in parts.iter().enumerate() {
+            let p = p.trim();
+            let last = i + 1 == parts.len();
+            let ok = !p.is_empty() && p.chars().all(|c| c.is_ascii_digit() || (last && c == '.'));
+            let v: f64 = p.parse().ok().filter(|_| ok)?;
+            if i > 0 && v >= 60.0 {
+                return None;
+            }
+            total = total * 60.0 + v;
+        }
+        total.is_finite().then_some(total)
+    }
+
+    /// 读「开始-结束」：`1:23-4:56`、`1:23 – 4:56`、`90~120`、`1:23-`（下到最后）
+    pub fn parse(s: &str, precise: bool) -> Option<Section> {
+        let s = s.trim().trim_start_matches('*');
+        let i = s.find(['-', '–', '—', '~', '～'])?;
+        let (a, b) = (&s[..i], &s[i..]);
+        let b = b.trim_start_matches(['-', '–', '—', '~', '～']);
+        let start = if a.trim().is_empty() { 0.0 } else { Section::parse_time(a)? };
+        let end = if b.trim().is_empty() || b.trim().eq_ignore_ascii_case("inf") {
+            None
+        } else {
+            Some(Section::parse_time(b)?)
+        };
+        Some(Section { start, end, precise })
+    }
+
+    pub fn check(&self) -> Result<(), String> {
+        if !self.start.is_finite() || self.start < 0.0 {
+            return Err(crate::tr!("开始时间不对"));
+        }
+        if let Some(e) = self.end {
+            if !e.is_finite() || e <= self.start {
+                return Err(crate::tr!("结束时间要晚于开始时间"));
+            }
+        }
+        if self.start == 0.0 && self.end.is_none() {
+            return Err(crate::tr!("从头下到尾就是整个视频，不用选一段"));
+        }
+        Ok(())
+    }
+
+    /// 给人看的时间段：「1:23–4:56」「1:23–结尾」
+    pub fn label(&self) -> String {
+        let t = |x: f64| if x < 0.5 { "0:00".to_string() } else { crate::util::clock(x) };
+        match self.end {
+            Some(e) => format!("{}–{}", t(self.start), t(e)),
+            None => crate::tr!("{start}–结尾", start = t(self.start)),
+        }
+    }
+
+    /// yt-dlp `--download-sections` 写法：`*83-296`、`*83-inf`
+    pub fn ytdlp(&self) -> String {
+        let n = |x: f64| {
+            let s = format!("{x:.3}");
+            s.trim_end_matches('0').trim_end_matches('.').to_string()
+        };
+        format!("*{}-{}", n(self.start), self.end.map(n).unwrap_or_else(|| "inf".into()))
+    }
 }
 
 /// 图文 / 图集 / 实况照片里的单个媒体项（小红书、抖音图集）
@@ -354,6 +444,9 @@ pub struct Job {
     /// 录直播的进度（开始录了才有）
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rec: Option<Rec>,
+    /// 只下一段的时间范围（存在时界面显示区间，入库不标记为完整下载）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section: Option<Section>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub when: Option<String>,
     /// 标题还是读取前先放的占位（「youtube.com · 正在读取标题…」），真标题还没拿到。界面、插件据此显示「正在读取」。

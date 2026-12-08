@@ -41,8 +41,12 @@ apps/desktop/src-tauri/gen/infoplist/
 # Python 运行时生成的缓存
 __pycache__/
 
-# 临时视觉原型与大体积发版安装包产物
+# 临时视觉原型、宣传片工程中间产物与大体积发版安装包产物
 /design-demos/
+/promo-video/
 /.appops/
 /site/downloads/*.dmg
 /site/downloads/*.zip
+/site/downloads/*.tar.gz
+/site/downloads/*.exe
+/site/downloads/*.sig

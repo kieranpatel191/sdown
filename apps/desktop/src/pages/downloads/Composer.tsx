@@ -50,6 +50,7 @@ export type PostDlAction = "subs_bilingual" | "burn_bilingual" | "highlights";
 
 export type PowerOpts = {
   clipRange: string;
+  clipPrecise: boolean;
   engine: string;
   embedSubs: boolean | null;
   sponsorblock: string | null;
@@ -59,12 +60,45 @@ export type PowerOpts = {
 
 export const EMPTY_POWER: PowerOpts = {
   clipRange: "",
+  clipPrecise: false,
   engine: "auto",
   embedSubs: null,
   sponsorblock: null,
   liveFromStart: null,
   postAction: "",
 };
+
+/** 解析用户输入的时间段（如 "1:23-4:56"、"90-"）为结构化 Section */
+export function parseSectionInput(raw: string, precise: boolean): { start: number; end?: number | null; precise: boolean } | null {
+  const s = raw.trim().replace(/^\*/, "");
+  if (!s) return null;
+  const idx = s.search(/[-–—~～]/);
+  if (idx < 0) return null;
+  const parseT = (part: string): number | null => {
+    const t = part.trim();
+    if (!t) return null;
+    const segs = t.split(/[:：]/).map((x) => x.trim());
+    if (segs.length > 3) return null;
+    let total = 0;
+    for (let i = 0; i < segs.length; i++) {
+      const last = i === segs.length - 1;
+      if (!segs[i] || !(last ? /^\d+(\.\d+)?$/ : /^\d+$/).test(segs[i])) return null;
+      const v = Number(segs[i]);
+      if (!Number.isFinite(v) || (i > 0 && v >= 60)) return null;
+      total = total * 60 + v;
+    }
+    return total;
+  };
+  const a = s.slice(0, idx).trim();
+  const b = s.slice(idx + 1).replace(/^[-–—~～]+/, "").trim();
+  const start = a ? parseT(a) : 0;
+  if (start == null) return null;
+  const end = !b || /^inf$/i.test(b) ? null : parseT(b);
+  if (b && !/^inf$/i.test(b) && end == null) return null;
+  if (end != null && end <= start) return null;
+  if (start === 0 && end == null) return null;
+  return { start, end, precise };
+}
 
 export const POST_DL_META: Record<PostDlAction, { menu: string; chip: string; toast: string }> = {
   subs_bilingual: {
@@ -414,9 +448,18 @@ export function Composer({
               <button
                 type="button"
                 className="cp-chip-x"
+                style={{ width: "auto", padding: "0 6px", fontSize: 11, opacity: power.clipPrecise ? 1 : 0.72 }}
+                title={power.clipPrecise ? "已启用精确到帧（会重编码，稍慢）" : "当前为关键帧秒切（极快，起点可能略提前）；点击切换精确到帧"}
+                onClick={() => onPower({ ...power, clipPrecise: !power.clipPrecise })}
+              >
+                {power.clipPrecise ? "精确帧" : "快切"}
+              </button>
+              <button
+                type="button"
+                className="cp-chip-x"
                 aria-label="取消截取片段"
                 onClick={() => {
-                  onPower({ ...power, clipRange: "" });
+                  onPower({ ...power, clipRange: "", clipPrecise: false });
                   setClipEditing(false);
                   focusInput();
                 }}

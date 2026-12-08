@@ -126,8 +126,13 @@ pub const TOOLS: &[ToolDef] = &[
                     "preset": {"type": "string", "description": "Process the file with one of the user's presets (see preset_list)"},
                     "wait": {"type": "boolean", "default": true, "description": "Wait for the download to finish before returning. With false, the job id is returned right away"},
                     "items": {"type": "array", "items": {"type": "string"}, "description": "Entries to download from a playlist or a post with several videos: the entries[].id or the number n returned earlier, or [\"all\"] for all of them. If left out and the link is a list, the call first returns status=choose with entries, so you (or the user) can choose"},
+                    "section": {"type": "string", "description": "Download only a time range, e.g. '1:23-4:56' or '90-' (to end)"},
+                    "start": {"type": ["number", "string"], "description": "Section start time in seconds or MM:SS / HH:MM:SS"},
+                    "end": {"type": ["number", "string"], "description": "Optional section end time in seconds or MM:SS / HH:MM:SS"},
+                    "precise": {"type": "boolean", "default": false, "description": "Frame-exact re-encode when downloading a section (slower; default is fast keyframe cut)"},
                     "record_live": {"type": "boolean", "default": false, "description": "If the link is a live stream in progress, record it from now on. Recording stops automatically after max_minutes, the recorded part is saved as a playable file in the library, and its path is returned (it also returns early if the stream ends or the user clicks “Stop and save” in Captae). Without it, a live stream stops the download with error code live"},
                     "max_minutes": {"type": "number", "exclusiveMinimum": 0, "maximum": 180, "default": 10, "description": "Maximum length in minutes when recording a live stream (record_live: true). Decimals are allowed. Defaults to 10 minutes, at most 180; more than 180 fails with BAD_ARGS"},
+                    "force": {"type": "boolean", "default": false, "description": "Force a fresh download even if the same URL (and matching resolution) already exists in the library"},
                     "ytdlp_args": {"type": "array", "items": {"type": "string"}, "description": "[Advanced mode] Extra yt-dlp arguments"},
                     "aria2_args": {"type": "array", "items": {"type": "string"}, "description": "[Advanced mode] Extra aria2c arguments"},
                     "aria2_threads": {"type": "integer", "minimum": 1, "maximum": 16, "description": "[Advanced mode] Number of aria2 threads"}
@@ -207,9 +212,24 @@ pub const TOOLS: &[ToolDef] = &[
                 "days": {"type": "integer", "description": "Downloaded within the last N days"},
                 "since": {"type": "string", "description": "Downloaded on or after this date (YYYY-MM-DD)"},
                 "tags": {"type": "array", "items": {"type": "string"}},
+                "category": {"type": "string", "description": "Only items in this category (name from library_categories)"},
                 "limit": {"type": "integer", "default": 20, "maximum": 200}
             }})
         },
+    },
+    ToolDef {
+        name: "library_categories",
+        label: "查看素材库分类",
+        description: "List the categories of the user's sdown library, with how many items each has and how many are uncategorized.",
+        read_only: true,
+        schema: || json!({"type": "object", "properties": {}}),
+    },
+    ToolDef {
+        name: "library_set_category",
+        label: "将素材移入分类",
+        description: "Put an item of the library into a category by name (created automatically if new). Pass empty string to make it uncategorized.",
+        read_only: false,
+        schema: || json!({"type": "object", "properties": merge(target_props(), json!({"category": {"type": "string", "description": "Category name; empty to clear"}})), "required": ["category"]}),
     },
     ToolDef {
         name: "library_add_tag",
@@ -237,7 +257,13 @@ pub const TOOLS: &[ToolDef] = &[
         label: crate::tr_key!("把视频整理成文字稿和关键帧"),
         description: "Turn a video into material an AI can read directly: the full transcript (with timestamps), several key frame images and metadata. Use it to understand what a video is about without processing the video yourself.",
         read_only: false,
-        schema: || json!({"type": "object", "properties": merge(target_props(), json!({"url": {"type": "string"}, "max_frames": {"type": "integer", "minimum": 1, "maximum": 20, "description": "How many key frames to capture. Leave it out to let Captae choose by length (6 to 12, about one every 20 seconds)."}, "language": {"type": "string"}}))}),
+        schema: || json!({"type": "object", "properties": merge(target_props(), json!({
+            "url": {"type": "string"},
+            "max_frames": {"type": "integer", "minimum": 1, "maximum": 20, "description": "How many key frames to capture. Leave it out to let Captae choose by length (6 to 12, about one every 20 seconds)."},
+            "frame_width": {"type": "integer", "minimum": 320, "maximum": 1920, "description": "Maximum pixel dimension (long edge) for extracted key frames, e.g. 800 or 1280. Defaults to 1280."},
+            "inline_srt": {"type": "boolean", "default": false, "description": "Include the full SRT transcript block inside context.md in addition to per-cue [mm:ss] lines."},
+            "language": {"type": "string"}
+        }))}),
     },
     ToolDef {
         name: "import_media",
@@ -311,6 +337,20 @@ pub const TOOLS: &[ToolDef] = &[
                     }
                 })),
                 "required": ["cues"]
+            })
+        },
+    },
+    ToolDef {
+        name: "embed_subtitles",
+        label: "无损封装多轨软字幕进 MP4/MKV",
+        description: "Losslessly mux multi-track soft subtitles (bilingual / Simplified Chinese / English) from the library into an MP4 (mov_text) or MKV (srt) with -c:v copy -c:a copy (zero quality loss, 1-2s). Set in_place=true to atomically update the original file or false to save a sibling copy.",
+        read_only: false,
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": merge(target_props(), json!({
+                    "in_place": {"type": "boolean", "description": "Atomically update original MP4/MKV in-place (true) or save a sibling copy (false, default)"}
+                }))
             })
         },
     },
@@ -495,11 +535,16 @@ fn parse_cues_arg(a: &Value) -> Result<Vec<crate::subtitle::Cue>> {
             .and_then(Value::as_str)
             .map(|x| x.trim().to_string())
             .unwrap_or_default();
+        let opt_str = |k: &str| item.get(k).and_then(Value::as_str).map(|x| x.trim().to_string()).filter(|x| !x.is_empty());
         if !text.is_empty() {
             out.push(crate::subtitle::Cue {
                 start: start.max(0.0),
                 end: end.max(start.max(0.0)),
                 text,
+                orig: opt_str("orig"),
+                lang: opt_str("lang"),
+                zh: opt_str("zh"),
+                en: opt_str("en"),
             });
         }
     }
@@ -762,6 +807,24 @@ async fn dispatch(core: &Core, client: &str, name: &str, a: &Value, adv: bool) -
             let url = s(a, "url").ok_or_else(|| anyhow!(tr!("需要 {name}", name = "url")))?;
             let raw_args = raw_args_for(crate::detect::detect(&url).map(|d| d.kind), strs(a, "ytdlp_args"), strs(a, "aria2_args"))?;
             let record_live = flag(a, "record_live");
+            let precise = flag(a, "precise");
+            let section = if let Some(sec_str) = s(a, "section") {
+                let sec = crate::model::Section::parse(&sec_str, precise)
+                    .ok_or_else(|| anyhow!("时间段格式不对（示例：1:23-4:56 或 90-）"))?;
+                sec.check().map_err(|m| anyhow!(m))?;
+                Some(sec)
+            } else if a.get("start").is_some() || a.get("end").is_some() {
+                let parse_v = |v: &Value| -> Option<f64> {
+                    v.as_f64().or_else(|| v.as_str().and_then(crate::model::Section::parse_time))
+                };
+                let start = a.get("start").and_then(parse_v).unwrap_or(0.0);
+                let end = a.get("end").and_then(parse_v);
+                let sec = crate::model::Section { start, end, precise };
+                sec.check().map_err(|m| anyhow!(m))?;
+                Some(sec)
+            } else {
+                None
+            };
             let req = AddRequest {
                 url,
                 record_live,
@@ -774,10 +837,108 @@ async fn dispatch(core: &Core, client: &str, name: &str, a: &Value, adv: bool) -
                 origin: Some(format!("agent:{client}")),
                 raw_args,
                 threads: a.get("aria2_threads").and_then(Value::as_u64).map(|x| x as u32),
+                section,
                 ..Default::default()
             };
             let items = item_list(a);
             let wait = a.get("wait").and_then(Value::as_bool).unwrap_or(true);
+            let force = flag(a, "force");
+            // 素材库级 (url, kind, format, dir, resolution) 幂等去重：只下一段（section）与录直播跳过整片去重
+            let is_playlist_url = url::Url::parse(&req.url).ok().is_some_and(|u| {
+                let p = u.path().to_ascii_lowercase();
+                u.query_pairs().any(|(k, _)| k == "list")
+                    || p.contains("/playlist")
+                    || p.contains("/sets/")
+                    || p.contains("/collection/")
+            });
+            if !force && !record_live && req.section.is_none() && items.is_none() && req.preset.is_none() && !is_playlist_url {
+                let canon = crate::detect::canonical(&req.url);
+                let mut candidates = core.lib.find_all_by_url(&canon, true)?;
+                if canon != req.url {
+                    for extra in core.lib.find_all_by_url(&req.url, true)? {
+                        if !candidates.iter().any(|c| c.id == extra.id) {
+                            candidates.push(extra);
+                        }
+                    }
+                }
+                let want_dir_canon = req.output_dir.as_deref().map(|d| std::fs::canonicalize(d).unwrap_or_else(|_| d.to_path_buf()));
+                let want_ext = req.format.as_deref().map(str::trim).filter(|f| !f.is_empty()).map(|f| match f.to_ascii_lowercase().as_str() {
+                    "aac" => "m4a".to_string(),
+                    "h264" | "avc" => "mp4".to_string(),
+                    "jpeg" => "jpg".to_string(),
+                    other => other.to_string(),
+                });
+                let want_height: Option<u32> = req
+                    .quality
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|q| !q.is_empty() && !q.eq_ignore_ascii_case("best") && !q.eq_ignore_ascii_case("auto"))
+                    .and_then(|q| {
+                        let ql = q.to_ascii_lowercase();
+                        match ql.as_str() {
+                            "8k" => Some(4320),
+                            "4k" | "uhd" => Some(2160),
+                            "2k" | "qhd" => Some(1440),
+                            "fhd" => Some(1080),
+                            "hd" => Some(720),
+                            _ => ql.trim_end_matches('p').parse::<u32>().ok(),
+                        }
+                    });
+                let matched = candidates.into_iter().find(|existing| {
+                    if !existing.exists || !existing.path.exists() {
+                        return false;
+                    }
+                    let kind_ok = if req.audio_only { existing.kind == "audio" } else { existing.kind != "audio" };
+                    if !kind_ok {
+                        return false;
+                    }
+                    let fmt_ok = match &want_ext {
+                        None => true,
+                        Some(want) => existing.path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case(want)),
+                    };
+                    if !fmt_ok {
+                        return false;
+                    }
+                    let dir_ok = match &want_dir_canon {
+                        None => true,
+                        Some(want) => existing
+                            .path
+                            .parent()
+                            .map(|p| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf()))
+                            .is_some_and(|p| p == *want),
+                    };
+                    if !dir_ok {
+                        return false;
+                    }
+                    match want_height {
+                        None => true,
+                        Some(t) => match (existing.width, existing.height) {
+                            (Some(w), Some(h)) if w > 0 && h > 0 => {
+                                let short = w.min(h);
+                                let long = w.max(h);
+                                short.abs_diff(t) <= 16
+                                    || (t == 2160 && long.abs_diff(3840) <= 32)
+                                    || (t == 1440 && long.abs_diff(2560) <= 32)
+                                    || (t == 1080 && long.abs_diff(1920) <= 32)
+                                    || (t == 720 && long.abs_diff(1280) <= 32)
+                            }
+                            _ => existing.res.to_ascii_lowercase().split(|c: char| !c.is_ascii_alphanumeric()).any(|tok| tok == format!("{t}p") || tok == t.to_string()),
+                        },
+                    }
+                });
+                if let Some(existing) = matched {
+                    return Ok(json!({
+                        "path": existing.path,
+                        "asset_id": existing.id,
+                        "title": existing.title,
+                        "type": existing.kind,
+                        "duration": existing.duration,
+                        "resolution": existing.res,
+                        "size": existing.size,
+                        "deduped": true
+                    }));
+                }
+            }
             // 同一个链接已经有一个停在「等选条目」的任务（上一次调用列出了条目）：直接在它上面选，不再重新读取
             let pending = items.as_ref().and_then(|_| core.jobs().into_iter().find(|j| j.choose && j.url == req.url));
             let j = match pending {
@@ -857,6 +1018,7 @@ async fn dispatch(core: &Core, client: &str, name: &str, a: &Value, adv: bool) -
                 translate_to: s(a, "translate_to"),
                 model: None,
                 bilingual: flag(a, "bilingual"),
+                write_file: true,
             };
             let dst = match s(a, "output") {
                 Some(out) => Some(resolve_output(&p, &out, crate::subtitle::render(&[], &o.format)?.1, adv, flag(a, "overwrite"))?),
@@ -969,7 +1131,31 @@ async fn dispatch(core: &Core, client: &str, name: &str, a: &Value, adv: bool) -
             let mut q: crate::library::Query = serde_json::from_value(a.clone()).unwrap_or_default();
             q.limit = Some(q.limit.unwrap_or(20).min(200));
             let (items, total) = core.lib.query(&q)?;
-            Ok(json!({"count": total, "items": items.iter().map(asset_json).collect::<Vec<_>>()}))
+            let (cats, _) = core.lib.categories().unwrap_or_default();
+            let items: Vec<Value> = items
+                .iter()
+                .map(|x| {
+                    let mut v = asset_json(x);
+                    if let Some(name) = x.category_id.and_then(|id| cats.iter().find(|c| c.id == id)).map(|c| &c.name) {
+                        v["category"] = json!(name);
+                    }
+                    v
+                })
+                .collect();
+            Ok(json!({"count": total, "items": items}))
+        }
+        "library_categories" => {
+            let (cats, none) = core.lib.categories()?;
+            let v: Vec<Value> = cats.into_iter().map(|c| json!({"name": c.name, "desc": c.desc, "count": c.count})).collect();
+            Ok(json!({"categories": v, "uncategorized": none}))
+        }
+        "library_set_category" => {
+            let (id, _) = target(core, a).await?;
+            let name = s(a, "category").ok_or_else(|| anyhow!(tr!("需要 {name}", name = "category")))?.trim().to_string();
+            let cat = if name.is_empty() { None } else { Some(core.lib.add_category(&name, "", "user")?) };
+            core.lib.set_category(&[id], cat, "user")?;
+            core.emit_library();
+            Ok(json!({"asset_id": id, "category": if name.is_empty() { Value::Null } else { json!(name) }}))
         }
         "library_add_tag" => {
             let (id, _) = target(core, a).await?;
@@ -1008,6 +1194,8 @@ async fn dispatch(core: &Core, client: &str, name: &str, a: &Value, adv: bool) -
                     _ => None,
                 },
                 max_frames: a.get("max_frames").and_then(Value::as_u64).map(|x| x as usize),
+                frame_width: a.get("frame_width").and_then(Value::as_u64).map(|x| u32::try_from(x).unwrap_or(u32::MAX)),
+                inline_srt: flag(a, "inline_srt"),
                 language: s(a, "language"),
                 copy: false,
                 ..Default::default()
@@ -1115,6 +1303,17 @@ async fn dispatch(core: &Core, client: &str, name: &str, a: &Value, adv: bool) -
             core.lib.set_transcript(id, &joined)?;
             core.emit(Event::Library);
             Ok(json!({ "asset_id": id, "saved": cues.len() }))
+        }
+        "embed_subtitles" => {
+            let (id, _) = target(core, a).await?;
+            let in_place = a.get("in_place").and_then(|v| v.as_bool()).unwrap_or(false);
+            let res = crate::subtitle::embed_into_video(core, id, in_place, |_| {}).await?;
+            Ok(json!({
+                "path": res.path,
+                "tracks": res.tracks,
+                "in_place": res.in_place,
+                "asset_id": res.asset_id,
+            }))
         }
         "burn_ass" => {
             let (id, p) = target(core, a).await?;
@@ -1520,5 +1719,43 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&dst).unwrap(), "three");
         let left: Vec<_> = std::fs::read_dir(d.path()).unwrap().flatten().map(|e| e.file_name()).collect();
         assert_eq!(left.len(), 1, "{left:?}");
+    }
+
+    #[tokio::test]
+    async fn download_dedupes_existing_library_asset() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = Core::open(crate::Options {
+            paths: crate::Paths::portable(dir.path()),
+            sidecar_dir: None,
+            restore: false,
+        })
+        .await
+        .unwrap();
+        let file = dir.path().join("demo.mp4");
+        std::fs::write(&file, b"video").unwrap();
+        let url = "https://weixin.qq.com/sph/AJsRnb3IKV";
+        let aid = core
+            .lib
+            .add(&crate::library::NewAsset {
+                kind: "video".into(),
+                title: "演示视频".into(),
+                site: "weixin.qq.com".into(),
+                path: file.clone(),
+                format: "MP4".into(),
+                size: 5,
+                duration: Some(15.0),
+                width: Some(1080),
+                height: Some(1920),
+                source_url: url.into(),
+                ..Default::default()
+            })
+            .unwrap();
+
+        let res = call(&core, "CLI", "download", json!({ "url": url })).await.unwrap();
+        assert_eq!(res["deduped"], true);
+        assert_eq!(res["asset_id"], aid);
+        assert_eq!(res["path"], file.display().to_string());
+        // 资产总数不变
+        assert_eq!(core.lib.query(&Default::default()).unwrap().1, 1);
     }
 }

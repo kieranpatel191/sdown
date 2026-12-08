@@ -222,6 +222,9 @@ pub fn site_by_id(id: &str) -> Option<&'static Site> {
 
 /// 链接属于哪个内置网站
 pub fn site_of(url: &str) -> Option<&'static Site> {
+    if crate::errors::is_wechat_channels(url) {
+        return site_by_id("yuanbao");
+    }
     let h = host_of(url)?;
     SITES.iter().find(|s| s.domains.iter().any(|d| host_under(&h, d)))
 }
@@ -263,10 +266,79 @@ pub fn key_name(key: &str) -> String {
     }
 }
 
+/// 距离过期不足 7 天视为临期（用于界面提示与空闲无感保活触发）
+pub const KEEPALIVE_WARN_SECS: i64 = 7 * 86_400;
+
+/// 某站点登录态的健康度与有效期体检结果
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SiteHealth {
+    pub logged_in: bool,
+    /// 最早到期的关键登录 Cookie 过期时间（Unix 秒）；None 表示会话 Cookie 或无明确过期时间
+    pub expires_at: Option<i64>,
+    /// 距离过期还剩多少秒（仅 expires_at 为 Some 时有值）
+    pub remaining_secs: Option<i64>,
+    /// "ok" | "expiring" | "out"
+    pub status: &'static str,
+}
+
+/// 支持后台空闲无感保活的安全站点入口（排除 YouTube / 抖音等高风控或自动轮换站点）
+pub fn keepalive_url(key: &str) -> Option<&'static str> {
+    match key {
+        "yuanbao" => Some("https://yuanbao.tencent.com/"),
+        "bilibili" => Some("https://www.bilibili.com/"),
+        "xiaohongshu" => Some("https://www.xiaohongshu.com/explore"),
+        "x" => Some("https://x.com/home"),
+        _ => None,
+    }
+}
+
+/// 体检某个内置网站的登录态与关键 Cookie 剩余寿命
+pub fn site_health(key: &str, cookies: &[Cookie], now: i64) -> SiteHealth {
+    let Some(site) = site_by_id(key) else {
+        return SiteHealth { logged_in: false, expires_at: None, remaining_secs: None, status: "out" };
+    };
+    let is_in = logged_in(key, cookies, now);
+    if !is_in {
+        return SiteHealth { logged_in: false, expires_at: None, remaining_secs: None, status: "out" };
+    }
+    // 对每个命中的关键 Cookie 取同类里最晚过期值，再在多个必备 Cookie 间取最早短板
+    let mut bottleneck: Option<i64> = None;
+    for &need in site.login_cookies {
+        let mut best_for_need: Option<Option<i64>> = None;
+        for c in cookies.iter().filter(|c| c.name == need && !c.value.is_empty() && !c.expired(now) && site.domains.iter().any(|d| c.related_to(d))) {
+            best_for_need = match (best_for_need, c.expires) {
+                (None, exp) => Some(exp),
+                (Some(None), _) | (_, None) => Some(None),
+                (Some(Some(a)), Some(b)) => Some(Some(a.max(b))),
+            };
+        }
+        if let Some(Some(exp)) = best_for_need {
+            bottleneck = Some(match bottleneck {
+                Some(cur) => cur.min(exp),
+                None => exp,
+            });
+        }
+    }
+    let remaining_secs = bottleneck.map(|exp| (exp - now).max(0));
+    let status = match remaining_secs {
+        Some(rem) if rem <= KEEPALIVE_WARN_SECS => "expiring",
+        _ => "ok",
+    };
+    SiteHealth { logged_in: true, expires_at: bottleneck, remaining_secs, status }
+}
+
 /// 这个网站在这些 cookies 里是不是登录着（看网站规则里的登录 cookie）。没有规则的网站（host:…）永远 false
 pub fn logged_in(key: &str, cookies: &[Cookie], now: i64) -> bool {
     let Some(site) = site_by_id(key) else { return false };
-    cookies.iter().any(|c| site.login_cookies.contains(&c.name.as_str()) && !c.value.is_empty() && !c.expired(now) && site.domains.iter().any(|d| host_under(c.bare_domain(), d)))
+    // 腾讯元宝解析接口必须同时具备 hy_token 和 hy_user 才算有效登录态（实测种在父域名 .tencent.com 上）
+    if key == "yuanbao" {
+        return site.login_cookies.iter().all(|need| {
+            cookies
+                .iter()
+                .any(|c| c.name == *need && !c.value.is_empty() && !c.expired(now) && site.domains.iter().any(|d| c.related_to(d)))
+        });
+    }
+    cookies.iter().any(|c| site.login_cookies.contains(&c.name.as_str()) && !c.value.is_empty() && !c.expired(now) && site.domains.iter().any(|d| c.related_to(d)))
 }
 
 // ------------------------------------------------------------------ cookie
@@ -636,6 +708,48 @@ pub trait Store: Send + Sync + 'static {
     fn cookies(&self, domains: Vec<String>) -> futures_util::future::BoxFuture<'static, Result<Vec<Cookie>>>;
 }
 
+// ------------------------------------------------------------------ 在浏览器里登录
+
+/// 「在浏览器里登录」交接接口：用户使用常用浏览器的通行密钥 / 密码管理器登录，插件把该站 cookies 安全回传给桌面端。
+pub trait Handoff: Send + Sync + 'static {
+    fn begin(&self, token: String) -> futures_util::future::BoxFuture<'static, Result<serde_json::Value>>;
+    fn cookies(&self, token: String, cookies: Vec<BrowserCookie>) -> futures_util::future::BoxFuture<'static, Result<serde_json::Value>>;
+}
+
+static HANDOFF: std::sync::RwLock<Option<Arc<dyn Handoff>>> = std::sync::RwLock::new(None);
+
+pub fn set_handoff(h: Arc<dyn Handoff>) {
+    *HANDOFF.write().unwrap() = Some(h);
+}
+
+pub fn handoff() -> Option<Arc<dyn Handoff>> {
+    HANDOFF.read().unwrap().clone()
+}
+
+pub fn handoff_gone() -> anyhow::Error {
+    crate::errors::coded("LOGIN_GONE", crate::tr!("这次登录已经结束了"))
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct BrowserCookie {
+    #[serde(flatten)]
+    pub cookie: Cookie,
+    #[serde(default, rename = "sameSite")]
+    pub same_site: Option<String>,
+}
+
+pub fn handoff_domains(key: &str) -> Vec<String> {
+    let mut v = key_domains(key);
+    if let Some(s) = site_by_id(key) {
+        v.extend(s.logout_also.iter().map(|d| d.to_string()));
+    }
+    v
+}
+
+pub fn keep_related(cookies: Vec<BrowserCookie>, domains: &[String]) -> Vec<BrowserCookie> {
+    cookies.into_iter().filter(|c| c.cookie.writable() && domains.iter().any(|d| c.cookie.related_to(d))).collect()
+}
+
 /// 桌面端从 WebView2 读到的、网站那块实际用的 User-Agent（Windows 上不改它，见 [`login_user_agent`]）
 static LOGIN_UA: std::sync::RwLock<Option<String>> = std::sync::RwLock::new(None);
 
@@ -947,6 +1061,51 @@ pub fn take_cookie_header(headers: &mut BTreeMap<String, String>, url: &str) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn yuanbao_parent_domain_tencent_cookies_match() {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
+        let mk = |name: &str, val: &str| Cookie {
+            name: name.into(),
+            value: val.into(),
+            domain: ".tencent.com".into(),
+            path: "/".into(),
+            secure: true,
+            http_only: name != "hy_user",
+            host_only: false,
+            expires: Some(now + 86_400),
+        };
+        let only_user = vec![mk("hy_user", "u123")];
+        assert!(!logged_in("yuanbao", &only_user, now));
+
+        let both = vec![mk("hy_user", "u123"), mk("hy_token", "tok/abc+def="), mk("hy_source", "web")];
+        assert!(logged_in("yuanbao", &both, now));
+        assert!(both.iter().all(|c| c.related_to("yuanbao.tencent.com")));
+        assert_eq!(site_key("https://weixin.qq.com/sph/AJsRnb3IKV").as_deref(), Some("yuanbao"));
+        assert!(url_in_key("https://weixin.qq.com/sph/AJsRnb3IKV", "yuanbao"));
+
+        let jar = Jar(Arc::new(JarInner { cookies: both.clone(), user_agent: None }));
+        let hdr = jar.header_for("https://yuanbao.tencent.com/api/weixin/get_parse_result").unwrap();
+        assert!(hdr.contains("hy_user=u123"));
+        assert!(hdr.contains("hy_token=tok/abc+def="));
+        assert!(hdr.contains("hy_source=web"));
+
+        let h_expiring = site_health("yuanbao", &both, now);
+        assert!(h_expiring.logged_in);
+        assert_eq!(h_expiring.status, "expiring");
+        assert_eq!(h_expiring.remaining_secs, Some(86_400));
+
+        let long_lived = vec![
+            Cookie { expires: Some(now + 60 * 86_400), ..both[0].clone() },
+            Cookie { expires: Some(now + 30 * 86_400), ..both[1].clone() },
+        ];
+        let h_ok = site_health("yuanbao", &long_lived, now);
+        assert!(h_ok.logged_in);
+        assert_eq!(h_ok.status, "ok");
+        assert_eq!(h_ok.remaining_secs, Some(30 * 86_400));
+        assert!(keepalive_url("yuanbao").is_some());
+        assert!(keepalive_url("youtube").is_none());
+    }
 
     fn ck(name: &str, value: &str, domain: &str) -> Cookie {
         Cookie { name: name.into(), value: value.into(), domain: domain.into(), path: "/".into(), secure: true, http_only: true, host_only: false, expires: Some(4_102_444_800) }

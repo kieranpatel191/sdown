@@ -77,9 +77,14 @@ pub fn managed_bin(data_dir: &Path) -> PathBuf {
     }
 }
 
-/// 随包内置的纯 Python zipapp 候选路径（零外部依赖，开箱即用）
+/// 随包内置的候选路径（Windows 优先独立 `gallery-dl.exe`，macOS/Linux 优先纯 Python `gallery-dl.pyz`）
 pub fn bundled_candidates(sidecar_dir: &Path) -> Vec<PathBuf> {
-    let mut out = vec![sidecar_dir.join("gallery-dl").join("gallery-dl.pyz")];
+    let mut out = Vec::new();
+    if cfg!(windows) {
+        out.push(sidecar_dir.join("gallery-dl.exe"));
+        out.push(sidecar_dir.join("gallery-dl").join("gallery-dl.exe"));
+    }
+    out.push(sidecar_dir.join("gallery-dl").join("gallery-dl.pyz"));
     if let Some(parent) = sidecar_dir.parent() {
         out.push(parent.join("Resources").join("gallery-dl").join("gallery-dl.pyz"));
         out.push(parent.join("gallery-dl").join("gallery-dl.pyz"));

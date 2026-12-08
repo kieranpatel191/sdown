@@ -182,7 +182,12 @@ fn humanize(e: &str) -> String {
     } else if l.contains("unknown encoder") {
         tr!("当前的 ffmpeg 不包含这个编码器")
     } else {
-        e.lines().last().map(str::to_string).unwrap_or_else(|| tr!("处理失败"))
+        let last = e.lines().last().map(str::trim).unwrap_or("");
+        if last.is_empty() || crate::errors::has_english_sentence(last) {
+            tr!("处理失败")
+        } else {
+            last.to_string()
+        }
     }
 }
 
@@ -310,7 +315,7 @@ pub struct TrimOpts {
 }
 
 /// 片段文件名里的时间：83.4 秒 → 「1.23,4」（文件名里不能有冒号）
-fn trim_label(t: f64) -> String {
+pub fn trim_label(t: f64) -> String {
     let tenths = (t.max(0.0) * 10.0).round() as u64;
     let (s, f) = (tenths / 10, tenths % 10);
     let base = if s >= 3600 { format!("{}.{:02}.{:02}", s / 3600, s % 3600 / 60, s % 60) } else { format!("{}.{:02}", s / 60, s % 60) };
@@ -508,9 +513,53 @@ pub async fn has_encoder(tools: &Toolbox, name: &str) -> bool {
     hit
 }
 
+/// 按字幕脚本检测主要中日韩语种，避免纯 SRT/VTT 硬压制时在 macOS/Windows/Linux 上出现方框字。
+fn cjk_lang(text: &str) -> Option<&'static str> {
+    let (mut han, mut kana, mut hangul, mut punct) = (0usize, 0usize, 0usize, false);
+    for c in text.chars() {
+        if matches!(c, '｛' | '｝' | '＼') {
+            continue;
+        }
+        match c as u32 {
+            0x1100..=0x11FF | 0x3130..=0x318F | 0xA960..=0xA97F | 0xAC00..=0xD7AF | 0xD7B0..=0xD7FF => hangul += 1,
+            0x30A0 | 0x30FB | 0x30FC | 0xFF65 | 0xFF70 => punct = true,
+            0x3040..=0x30FF | 0x31F0..=0x31FF | 0xFF66..=0xFF9F => kana += 1,
+            0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF | 0x20000..=0x3134F => han += 1,
+            0x3000..=0x303F | 0xFF01..=0xFF64 => punct = true,
+            _ => {}
+        }
+    }
+    if hangul > 0 && hangul >= han + kana {
+        Some("ko")
+    } else if kana > 0 && kana * 5 >= han {
+        Some("ja")
+    } else if han + kana + hangul > 0 || punct {
+        Some("zh-cn")
+    } else {
+        None
+    }
+}
+
+pub fn cjk_font(text: &str) -> Option<&'static str> {
+    cjk_font_for(text, std::env::consts::OS)
+}
+
+fn cjk_font_for(text: &str, os: &str) -> Option<&'static str> {
+    let (mac, win, linux) = match cjk_lang(text)? {
+        "ko" => ("Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans CJK KR"),
+        "ja" => ("Hiragino Sans", "Yu Gothic", "Noto Sans CJK JP"),
+        _ => ("Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC"),
+    };
+    Some(match os {
+        "macos" => mac,
+        "windows" => win,
+        _ => linux,
+    })
+}
+
 /// 字幕烧录（硬字幕）。只接受带时间轴的字幕（SRT / VTT / ASS）。
 /// 在 macOS 上若可用 `h264_videotoolbox` 则优先走硬件加速压制（源音频为 AAC 时直接 `-c:a copy`），
-/// 硬件编码若因非常规分辨率等原因失败，自动回退 `libx264` 软编。
+/// 硬件编码若因非常规分辨率等原因失败，自动回退 `libx264` 软编；SRT/VTT 含中日韩字符时自动指定系统字体防方框。
 pub async fn burn_subtitles(tools: &Toolbox, video: &Path, subs: &Path, mut on: impl FnMut(f64)) -> Result<PathBuf> {
     let sext = subs.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
     if !matches!(sext.as_str(), "srt" | "vtt" | "ass" | "ssa") {
@@ -525,7 +574,12 @@ pub async fn burn_subtitles(tools: &Toolbox, video: &Path, subs: &Path, mut on: 
     let tmp = std::env::temp_dir().join(format!("captae-burn-{}.{sext}", crate::util::now_ms()));
     tokio::fs::copy(subs, &tmp).await.context(tr!("读取字幕文件失败"))?;
     let esc = tmp.display().to_string().replace('\\', "/").replace(':', "\\:").replace('\'', "\\'");
-    let vf = format!("subtitles='{esc}'");
+    let text = String::from_utf8_lossy(&tokio::fs::read(&tmp).await.unwrap_or_default()).to_string();
+    let font = if matches!(sext.as_str(), "srt" | "vtt") { cjk_font(&text) } else { None };
+    let vf = match font {
+        Some(f) => format!("subtitles='{esc}':force_style='FontName={f}'"),
+        None => format!("subtitles='{esc}'"),
+    };
     let pre = vec!["-i".to_string(), video.display().to_string()];
     let job = Job { tools, duration: info.duration, extra: vec![] };
 
@@ -545,6 +599,35 @@ pub async fn burn_subtitles(tools: &Toolbox, video: &Path, subs: &Path, mut on: 
             Ok(()) => hw_done = true,
             Err(err) => {
                 tracing::warn!("VideoToolbox 硬件字幕压制失败，自动回退 libx264 软编：{err:#}");
+            }
+        }
+    } else if cfg!(windows) {
+        // Windows：依次探测 NVENC (NVIDIA) / AMF (AMD) / QSV (Intel) 硬件编码器，无匹配显卡或失败自动回退 libx264 软编
+        let win_hw: &[(&str, &[&str])] = &[
+            ("h264_nvenc", &["-c:v", "h264_nvenc", "-preset", "p4", "-cq", "20", "-pix_fmt", "yuv420p"]),
+            ("h264_amf", &["-c:v", "h264_amf", "-quality", "balanced", "-rc", "cqp", "-qp_i", "20", "-qp_p", "20", "-pix_fmt", "yuv420p"]),
+            ("h264_qsv", &["-c:v", "h264_qsv", "-global_quality", "20", "-pix_fmt", "yuv420p"]),
+        ];
+        for (enc, enc_args) in win_hw {
+            if !has_encoder(tools, enc).await {
+                continue;
+            }
+            let mut hw_mid: Vec<String> = vec!["-vf".into(), vf.clone()];
+            hw_mid.extend(enc_args.iter().map(|s| (*s).to_string()));
+            if info.acodec.as_deref() == Some("aac") {
+                hw_mid.extend(["-c:a", "copy"].map(String::from));
+            } else {
+                hw_mid.extend(["-c:a", "aac", "-b:a", "192k"].map(String::from));
+            }
+            hw_mid.extend(["-movflags", "+faststart"].map(String::from));
+            match job.run(&pre, &hw_mid, &out, &mut on).await {
+                Ok(()) => {
+                    hw_done = true;
+                    break;
+                }
+                Err(err) => {
+                    tracing::info!("Windows 硬件编码 {enc} 不可用，尝试下一个或回退 libx264：{err:#}");
+                }
             }
         }
     }
@@ -576,6 +659,119 @@ pub async fn burn_subtitles(tools: &Toolbox, video: &Path, subs: &Path, mut on: 
     let _ = tokio::fs::remove_file(&tmp).await;
     r?;
     Ok(out)
+}
+
+/// 一条待无损封装进视频容器的软字幕轨（SRT 文件 + ISO 639-2 语言代码 + 播放器显示的轨名）。
+#[derive(Clone, Debug)]
+pub struct SoftSubTrack {
+    pub lang: String,
+    pub title: String,
+    pub path: PathBuf,
+}
+
+/// 无损软字幕封装：视频流与音频流完全 `-c:v copy -c:a copy`（零重编码、零画质损失），
+/// 同时移除旧字幕轨并写入多条新软字幕轨（MP4/MOV 使用 `mov_text` + `+faststart`，MKV 使用 `srt`）。
+/// 先写入同目录隐藏临时文件并用 `ffprobe` 校验通过后才原子替换/落盘，中途失败绝不损坏原文件。
+pub async fn embed_soft_subtitles(
+    tools: &Toolbox,
+    video: &Path,
+    tracks: &[SoftSubTrack],
+    in_place: bool,
+    mut on: impl FnMut(f64),
+) -> Result<PathBuf> {
+    if tracks.is_empty() {
+        bail!("没有可封装的字幕轨道");
+    }
+    let info = probe(tools, video).await?;
+    let src_ext = video
+        .extension()
+        .map(|e| e.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+
+    let (target_ext, sub_codec, faststart) = match src_ext.as_str() {
+        "mp4" | "m4v" | "mov" => (src_ext.as_str(), "mov_text", true),
+        "mkv" => ("mkv", "srt", false),
+        _ => {
+            if in_place {
+                bail!(
+                    "当前视频是 .{src_ext} 格式，不支持原地写入软字幕，请改选「另存一体 MP4/MKV」"
+                );
+            }
+            let mp4_v = matches!(info.vcodec.as_deref(), Some("h264" | "hevc" | "av1" | "mpeg4"));
+            let mp4_a = info.acodec.is_none()
+                || matches!(info.acodec.as_deref(), Some("aac" | "mp3" | "alac" | "ac3" | "eac3"));
+            if mp4_v && mp4_a {
+                ("mp4", "mov_text", true)
+            } else {
+                ("mkv", "srt", false)
+            }
+        }
+    };
+
+    let dest = if in_place {
+        video.to_path_buf()
+    } else {
+        out_path(video, None, " (软字幕)", target_ext)
+    };
+    let parent = dest.parent().unwrap_or_else(|| Path::new("."));
+    let stem = dest.file_stem().and_then(|s| s.to_str()).unwrap_or("video");
+    let tmp = parent.join(format!(".{stem}.sdown-mux-{}.{target_ext}", crate::util::now_ms()));
+
+    let mut pre = vec!["-i".to_string(), video.display().to_string()];
+    for tk in tracks {
+        pre.push("-sub_charenc".to_string());
+        pre.push("UTF-8".to_string());
+        pre.push("-i".to_string());
+        pre.push(tk.path.display().to_string());
+    }
+
+    // 仅保留原视频流和音频流，旧字幕轨全部替换为本次最新多轨，避免反复封装叠出重复轨
+    let mut mid: Vec<String> = vec![
+        "-map".into(),
+        "0:v?".into(),
+        "-map".into(),
+        "0:a?".into(),
+    ];
+    for (idx, _) in tracks.iter().enumerate() {
+        mid.push("-map".into());
+        mid.push(format!("{}:s:0", idx + 1));
+    }
+    mid.extend(["-c:v", "copy", "-c:a", "copy", "-c:s", sub_codec].map(String::from));
+    for (idx, tk) in tracks.iter().enumerate() {
+        let lang = if tk.lang.trim().is_empty() { "und" } else { tk.lang.trim() };
+        mid.push(format!("-metadata:s:s:{idx}"));
+        mid.push(format!("language={lang}"));
+        mid.push(format!("-metadata:s:s:{idx}"));
+        mid.push(format!("title={}", tk.title));
+        mid.push(format!("-metadata:s:s:{idx}"));
+        mid.push(format!("handler_name={}", tk.title));
+        mid.push(format!("-disposition:s:{idx}"));
+        mid.push(if idx == 0 { "default".into() } else { "0".into() });
+    }
+    if faststart {
+        mid.extend(["-movflags", "+faststart"].map(String::from));
+    }
+
+    let job = Job { tools, duration: info.duration, extra: vec![] };
+    if let Err(err) = job.run(&pre, &mid, &tmp, &mut on).await {
+        let _ = tokio::fs::remove_file(&tmp).await;
+        return Err(err);
+    }
+
+    // 落盘前校验临时封装文件完整可读，杜绝半成品覆盖原视频
+    let meta = tokio::fs::metadata(&tmp).await;
+    let valid_probe = probe(tools, &tmp).await;
+    if meta.map(|m| m.len()).unwrap_or(0) == 0 || valid_probe.is_err() {
+        let _ = tokio::fs::remove_file(&tmp).await;
+        bail!("无损封装后的视频校验未通过，原视频保持完整未改动");
+    }
+
+    if let Err(err) = tokio::fs::rename(&tmp, &dest).await {
+        let _ = tokio::fs::remove_file(&tmp).await;
+        return Err(err).context("写入无损封装视频失败");
+    }
+    on(1.0);
+    Ok(dest)
 }
 
 /// 剪辑面板的胶片条：均匀取 `n` 帧小图，存在 `dir` 里（已经有的不重复取）。
@@ -744,7 +940,13 @@ fn pick_times(samples: &[Sample], n: usize, duration: f64) -> Vec<f64> {
 /// 关键画面：从头到尾平均分段，每段截一张最能代表它的画面（见 pick_times），一共 `max` 张。
 /// 长边最多 1280（不放大小视频），JPEG。扫不了画面（读不了、没有画面）时按时长平均截，仍然截不到就返回空的。
 pub async fn keyframes(tools: &Toolbox, src: &Path, dir: &Path, max: usize, duration: Option<f64>) -> Result<Vec<(f64, PathBuf)>> {
+    keyframes_sized(tools, src, dir, max, 1280, duration).await
+}
+
+/// 可指定最大边长 `max_side`（320..=1920）提取关键帧 JPEG。
+pub async fn keyframes_sized(tools: &Toolbox, src: &Path, dir: &Path, max: usize, max_side: u32, duration: Option<f64>) -> Result<Vec<(f64, PathBuf)>> {
     tokio::fs::create_dir_all(dir).await?;
+    let max_side = (max_side.clamp(320, 1920) / 2) * 2;
     let samples = match scan(tools, src).await {
         Ok(s) => s,
         Err(e) => {
@@ -756,6 +958,7 @@ pub async fn keyframes(tools: &Toolbox, src: &Path, dir: &Path, max: usize, dura
         return Ok(vec![]);
     }
     let times = pick_times(&samples, max, duration.unwrap_or(0.0));
+    let scale_expr = format!("scale='if(gte(iw,ih),min({max_side},iw),-2)':'if(gte(iw,ih),-2,min({max_side},ih))'");
     let mut frames = vec![];
     for (i, t) in times.into_iter().enumerate() {
         let p = dir.join(format!("frame-{:02}.jpg", i + 1));
@@ -765,7 +968,7 @@ pub async fn keyframes(tools: &Toolbox, src: &Path, dir: &Path, max: usize, dura
             "-frames:v",
             "1",
             "-vf",
-            "scale='if(gte(iw,ih),min(1280,iw),-2)':'if(gte(iw,ih),-2,min(1280,ih))'",
+            &scale_expr,
             "-q:v",
             "3",
         ]);
@@ -1079,5 +1282,67 @@ mod tests {
         } else {
             assert!(calls.contains("sw"), "expected sw encode, got: {calls}");
         }
+    }
+
+    #[tokio::test]
+    async fn embed_soft_subtitles_lossless_multitrack() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = crate::config::Paths::portable(&dir.path().join("home"));
+        paths.ensure().unwrap();
+        let core = crate::Core::open(crate::Options { paths, sidecar_dir: None, restore: false }).await.unwrap();
+        let tools = core.toolbox();
+        let Ok(ff) = tools.path(crate::tools::Tool::Ffmpeg) else { return };
+        let Ok(fp) = tools.path(crate::tools::Tool::Ffprobe) else { return };
+
+        let video = dir.path().join("clip.mp4");
+        let st = tokio::process::Command::new(&ff)
+            .args([
+                "-y", "-f", "lavfi", "-i", "color=c=black:s=320x180:d=2",
+                "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo", "-t", "2",
+                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
+            ])
+            .arg(&video)
+            .output()
+            .await
+            .unwrap();
+        assert!(st.status.success(), "create test clip failed");
+
+        let s_bi = dir.path().join("bi.srt");
+        let s_zh = dir.path().join("zh.srt");
+        let s_en = dir.path().join("en.srt");
+        tokio::fs::write(&s_bi, "1\n00:00:00,000 --> 00:00:01,800\n你好世界\nHello world\n").await.unwrap();
+        tokio::fs::write(&s_zh, "1\n00:00:00,000 --> 00:00:01,800\n你好世界\n").await.unwrap();
+        tokio::fs::write(&s_en, "1\n00:00:00,000 --> 00:00:01,800\nHello world\n").await.unwrap();
+
+        let tracks = vec![
+            SoftSubTrack { lang: "zho".into(), title: "中英双语".into(), path: s_bi },
+            SoftSubTrack { lang: "zho".into(), title: "简体中文".into(), path: s_zh },
+            SoftSubTrack { lang: "eng".into(), title: "English".into(), path: s_en },
+        ];
+        // 原地原子封装，校验保留原路径且 ffprobe 检测到 3 条 mov_text 软字幕轨
+        let out = embed_soft_subtitles(&tools, &video, &tracks, true, |_| {}).await.unwrap();
+        assert_eq!(out, video);
+
+        let probe_out = tokio::process::Command::new(&fp)
+            .args(["-v", "error", "-select_streams", "s", "-show_entries", "stream=codec_name:stream_tags=language,title", "-of", "json"])
+            .arg(&video)
+            .output()
+            .await
+            .unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&probe_out.stdout).unwrap();
+        let streams = v["streams"].as_array().unwrap();
+        assert_eq!(streams.len(), 3, "expected 3 mov_text tracks: {v}");
+        assert_eq!(streams[0]["codec_name"].as_str(), Some("mov_text"));
+        assert_eq!(streams[2]["tags"]["language"].as_str(), Some("eng"));
+    }
+
+    #[test]
+    fn cjk_font_by_script() {
+        assert_eq!(cjk_font_for("Hello, YouTube!", "macos"), None);
+        assert_eq!(cjk_font_for("这是一段中文字幕 YouTube 测试", "macos"), Some("Hiragino Sans GB"));
+        assert_eq!(cjk_font_for("這是繁體中文", "windows"), Some("Microsoft YaHei"));
+        assert_eq!(cjk_font_for("今日はいい天気ですね", "macos"), Some("Hiragino Sans"));
+        assert_eq!(cjk_font_for("안녕하세요", "macos"), Some("Apple SD Gothic Neo"));
+        assert_eq!(cjk_font_for("列奥纳多・迪卡普里奥主演的电影", "macos"), Some("Hiragino Sans GB"));
     }
 }

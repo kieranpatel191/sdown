@@ -202,9 +202,25 @@ fn headers(args: &[String]) -> Result<BTreeMap<String, String>> {
     Ok(h)
 }
 
-/// 第一个参数后面的链接；不像链接就算用法不对。
+/// 命令行里的链接参数（允许选项放在链接前面或后面）；不像链接就算用法不对。
 fn url_arg(args: &[String], help: &str) -> Result<String> {
-    let u = args.get(1).filter(|a| !a.starts_with("--")).ok_or_else(|| usage(help))?;
+    const VALUE_FLAGS: &[&str] = &[
+        "--header",
+        "--format",
+        "--resolution",
+        "--preset",
+        "--out",
+        "--items",
+        "--sample",
+        "--max-minutes",
+        "--from-file",
+        "--concurrency",
+        "--retry",
+        "--failed-out",
+        "--resume",
+    ];
+    let pos = pos_args(args, VALUE_FLAGS);
+    let u = pos.first().ok_or_else(|| usage(help))?;
     if captae_core::detect::detect(u).is_none() {
         return Err(usage(format!("{}\n{help}", tr!("「{url}」不像一个完整的链接（要以 http:// 或 https:// 开头）", url = u))));
     }
@@ -236,7 +252,7 @@ fn print_fail(f: &Failure) {
     if !f.raw.is_empty() && f.raw != f.message {
         eprintln!("{}", tr!("原始报错：\n{raw}", raw = f.raw));
     }
-    eprintln!("{}", tr!("下一步：{next}", next = f.code.cli_hint()));
+    eprintln!("{}", tr!("下一步：{next}", next = f.cli_hint()));
 }
 
 fn secs(d: Option<f64>) -> String {
@@ -259,11 +275,65 @@ fn on_off(on: bool) -> String {
 // ------------------------------------------------------------------ 命令
 
 fn help_probe() -> String {
-    tr!("用法：captae probe <链接> [--json] [--header '名字: 值']")
+    "用法：sdown probe <链接> [--json] [--header '名字: 值']\n\n\
+     读取视频/音频/播放列表元数据（标题、时长、可用清晰度与文件体积）。\n\
+     自动复用运行中的 sdown 桌面端登录态（元宝/抖音/B站/小红书/YouTube）及网页解析能力；\n\
+     桌面端未运行时自动回退本机存储的元宝 Cookie 与浏览器登录态。\n\n\
+     退出码：0 成功 · 1 失败 · 2 参数错误".into()
 }
 
 fn help_download() -> String {
-    tr!("用法：captae download <链接> [--audio] [--format MP4] [--resolution 1080p] [--preset 名字] [--out 目录] [--items 1,3|all] [--json]\n      captae download <链接> --record-live [--max-minutes N] [--out 目录] [--json]\n      captae download <链接> --sample <MB> [--out 目录] [--header '名字: 值'] [--json]\n\n--record-live：正在直播时从现在开始录。--max-minutes N：最多录 N 分钟（可以写小数），录满自动停止并保存；\n不写就一直录，按一次 Ctrl-C 停止并保存（录到的部分整理成能播放的文件，放进素材库），再按一次直接退出")
+    "用法：\n\
+     \x20 sdown download <链接> [--resolution 1080p] [--format MP4] [--audio] [--preset 名字] [--out 目录] [--items 1,3|all] [--force] [--json]\n\
+     \x20 sdown download --from-file <清单文件|-> [--concurrency 3] [--retry 1] [--failed-out failed.txt] [--resume state.json] [--resolution 1080p] [--out 目录] [--force] [--json]\n\
+     \x20 sdown download <链接> --record-live [--max-minutes N] [--out 目录] [--json]\n\
+     \x20 sdown download <链接> --sample <MB> [--out 目录] [--header '名字: 值'] [--json]\n\n\
+     说明：\n\
+     \x20 --force           跳过素材库同链接去重检查，强制重新下载\n\
+     \x20 --from-file PATH  从文本文件（或 - 标准输入）逐行批量读取链接并并发下载（忽略空行与 # 注释，支持含分享口令的行）\n\
+     \x20 --concurrency N   批量并发数（默认 3，范围 1..=8）\n\
+     \x20 --retry N         遇到网络/限流失败时的自动重试次数（默认 1，范围 0..=3）\n\
+     \x20 --failed-out PATH 失败链接输出文件（默认有失败时写到目标目录或当前目录的 failed.txt）\n\
+     \x20 --resume PATH     断点续跑状态文件（JSON），已完成的链接重跑时自动跳过\n\
+     \x20 --record-live     正在直播时从现在开始录，按 Ctrl-C 停止并保存\n\n\
+     退出码：0 成功 · 1 失败 · 2 参数错误 · 3 需要选条目（播放列表/多视频帖子）".into()
+}
+
+fn subcommand_help(cmd: &str) -> Option<String> {
+    match cmd {
+        "probe" => Some(help_probe()),
+        "download" => Some(help_download()),
+        "mcp" => Some(
+            "用法：sdown mcp [--stdio] [--local | --remote]\n\n\
+             启动 sdown MCP (Model Context Protocol) 服务端，通过 stdio 向 Claude Code / Cursor / Codex / Antigravity 暴露 19 项音视频与 AI 拉片工具：\n\
+             \x20 获取与剪辑：download · import_media · convert · trim · concat\n\
+             \x20 素材与台词：library_query · library_add_tag · search_cues · get_cues · save_cues\n\
+             \x20 字幕与压制：subtitle · burn_ass\n\
+             \x20 拉片与路由：share_video · skills_list · analyze_video · generate_image · acp_status · preset_list · preset_run\n\n\
+             选项：\n\
+             \x20 --stdio    通过标准输入输出运行 MCP 协议（默认）\n\
+             \x20 --local    强制在当前进程内运行核心，不连接桌面端\n\
+             \x20 --remote   仅转发给正在运行的 sdown 桌面端\n\n\
+             示例：sdown mcp --stdio\n\
+             退出码：0 正常退出 · 1 运行出错 · 2 参数错误".into(),
+        ),
+        "import" => Some("用法：sdown import <文件...> [--json]\n\n将本地音视频、图片或字幕文件原地导入 sdown 素材库（不复制、不移动原文件）。".into()),
+        "query" => Some("用法：sdown query [关键词] [--limit N] [--json]\n\n检索本地素材库（支持匹配标题、来源、标签与字幕全文，默认最多返回 50 条）。".into()),
+        "quotes" => Some("用法：sdown quotes <关键词> [--limit N] [--asset <id>] [--cut] [--pad 3] [--json]\n\n在 SQLite FTS5 台词库中毫秒检索台词时间点；加 --cut 自动按 ±pad 秒切出视频片段。".into()),
+        "cues" => Some("用法：sdown cues <asset_id|文件> [--save <json_or_srt_path>] [--json]\n\n读取或写回指定素材的逐句时间轴字幕（支持 JSON / SRT）。".into()),
+        "subtitle" => Some("用法：sdown subtitle <asset_id|文件> [--source auto|platform|whisper] [--lang L] [--translate L] [--bilingual] [--format srt|vtt|txt] [--burn] [--ass <file.ass>] [--embed | --embed-in-place] [--json]\n\n获取平台字幕或使用本机 Metal GPU whisper-cli 离线听写，可选翻译双语、无损封装多轨软字幕进 MP4/MKV 或 Apple VideoToolbox 硬件压制。".into()),
+        "skills" => Some("用法：sdown skills [--json]\n\n列出全部内置 7 大大师拉片角色与用户自定义 Skill。".into()),
+        "breakdown" => Some("用法：sdown breakdown <asset_id|文件> [--skill <id>] [--mode skill|cflim|highlights] [--start S] [--end E] [--export-md] [--json]\n\n调用本机 ACP 或配置模型运行多角色视频拉片、CFLIM 证据拉片或 AI 高光切片，支持导出 Markdown。".into()),
+        "acp" => Some("用法：sdown acp [--inspect <agent_id>] [--json]\n\n查看本机已安装的 ACP 智能体（agy / codex / claude / opencode / gemini）与三模态路由配置。".into()),
+        "open" => Some("用法：sdown open [downloads|capture|subscriptions|library|quotes|subtitles|studio|agent|extension] [--asset <id>]\n\n唤起并聚焦 sdown 桌面端到指定工作台或素材详情页。".into()),
+        "update" => Some("用法：sdown update [--force] [--json]\n\n检查内置下载引擎（yt-dlp）最新版本，验签并自检后自动热更新。".into()),
+        "engine" => Some("用法：sdown engine [--health] [--json]\n\n查看下载引擎与 JS 运行时版本、来源与自动更新健康状态。".into()),
+        "status" => Some("用法：sdown status [--json]\n\n查看 sdown 桌面端运行状态、内置组件版本、Metal Whisper、台词索引进度与三模态 ACP 路由。".into()),
+        "wechat-decrypt" => Some("用法：sdown wechat-decrypt <加密视频路径> --key <decode_key> [--len 131072] [--out <输出路径>]\n\n使用纯 Rust ISAAC-64 算法解密微信视频号加密视频前 128 KB 数据。".into()),
+        "native-host" => Some("用法：sdown native-host\n\n浏览器扩展 Native Messaging 宿主进程（由 Chrome / Arc / Edge 自动拉起）。".into()),
+        "install-native-host" => Some("用法：sdown install-native-host [--extension-id ID]\n\n向本机 Chromium 系浏览器注册 sdown 扩展的 Native Messaging 宿主清单。".into()),
+        _ => None,
+    }
 }
 
 async fn probe(args: &[String]) -> Result<i32> {
@@ -272,9 +342,18 @@ async fn probe(args: &[String]) -> Result<i32> {
     let json = has(args, "--json");
     let p = paths()?;
     p.ensure()?;
-    let (_, tools, http) = local_tools(&p);
     let t0 = Instant::now();
-    let r = captae_core::probe::probe(&tools, &http, &url, &hs).await;
+    // 统一与 download 走同一鉴权/网页解析链路：桌面端在运行时转发给它（共享 WKWebsiteDataStore 与抖音 page_reader），
+    // 否则在本进程 Core 上调用 probe_url（同样自动加载元宝 Cookie 文件与浏览器 cookies）。
+    let r: Result<captae_core::probe::ProbeInfo> = if let Some(c) = Client::connect(&p.control()).await {
+        match c.probe(&url, &hs, &[], None).await {
+            Ok(v) => serde_json::from_value(v).map_err(anyhow::Error::from),
+            Err(e) => Err(e),
+        }
+    } else {
+        let core = local_core(p.clone()).await?;
+        core.probe_url(&url, &hs, vec![], None).await
+    };
     let ms = t0.elapsed().as_millis();
     let info = match r {
         Ok(i) => i,
@@ -365,7 +444,313 @@ async fn sample(args: &[String], url: String, mb_s: String) -> Result<i32> {
     }
 }
 
+/// 从清单文本提取所有 http(s) 链接（跳过空行与 `#` 注释，复用 detect::extract_url 适配分享口令/Markdown/中文括号，并按规范化 URL 去重保序）。
+fn parse_batch_urls(content: &str) -> Vec<String> {
+    use std::collections::HashSet;
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for raw_line in content.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if let Some(u) = captae_core::detect::extract_url(line) {
+            if captae_core::detect::detect(&u).is_some() {
+                let key = captae_core::detect::canonical(&u);
+                if seen.insert(key) {
+                    out.push(u);
+                }
+            }
+        }
+    }
+    out
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Default)]
+struct BatchResumeState {
+    completed: std::collections::BTreeSet<String>,
+}
+
+fn load_resume_state(path: &std::path::Path) -> Result<BatchResumeState> {
+    if !path.exists() {
+        return Ok(BatchResumeState::default());
+    }
+    let raw = std::fs::read_to_string(path)
+        .map_err(|e| usage(format!("无法读取断点状态文件「{}」：{e}", path.display())))?;
+    if raw.trim().is_empty() {
+        return Ok(BatchResumeState::default());
+    }
+    serde_json::from_str(&raw)
+        .map_err(|e| usage(format!("断点状态文件「{}」JSON 格式损坏：{e}", path.display())))
+}
+
+fn save_resume_state(path: &std::path::Path, st: &BatchResumeState) {
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+    }
+    match serde_json::to_vec_pretty(st) {
+        Ok(bytes) => {
+            let tmp = PathBuf::from(format!("{}.{}.tmp", path.display(), std::process::id()));
+            if let Err(e) = std::fs::write(&tmp, &bytes).and_then(|_| std::fs::rename(&tmp, path)) {
+                let _ = std::fs::remove_file(&tmp);
+                eprintln!("警告：写入断点状态文件「{}」失败：{e}", path.display());
+            }
+        }
+        Err(e) => eprintln!("警告：序列化断点状态失败：{e}"),
+    }
+}
+
+async fn download_batch(args: &[String], list_src: String) -> Result<i32> {
+    use std::io::Read;
+    let content = if list_src == "-" {
+        let mut buf = String::new();
+        std::io::stdin().read_to_string(&mut buf)?;
+        buf
+    } else {
+        let p = abs_cli_path(&list_src);
+        std::fs::read_to_string(&p).map_err(|e| usage(format!("无法读取链接清单「{}」：{e}", p.display())))?
+    };
+    let urls = parse_batch_urls(&content);
+    if urls.is_empty() {
+        return Err(usage("链接清单里没有找到有效链接（每行一条 http:// 或 https:// 链接，# 开头为注释）"));
+    }
+
+    let json_out = has(args, "--json");
+    let force = has(args, "--force");
+    let concurrency = arg_val(args, "--concurrency")
+        .map(|v| v.parse::<usize>().ok().filter(|&n| (1..=8).contains(&n)).ok_or_else(|| usage("--concurrency 需填写 1..=8 的整数")))
+        .transpose()?
+        .unwrap_or(3);
+    let retries = arg_val(args, "--retry")
+        .map(|v| v.parse::<usize>().ok().filter(|&n| n <= 3).ok_or_else(|| usage("--retry 需填写 0..=3 的整数")))
+        .transpose()?
+        .unwrap_or(1);
+    let out_dir = arg_val(args, "--out");
+    let failed_out = arg_val(args, "--failed-out")
+        .map(|s| abs_cli_path(&s))
+        .unwrap_or_else(|| {
+            if let Some(d) = &out_dir {
+                abs_cli_path(d).join("failed.txt")
+            } else {
+                PathBuf::from("failed.txt")
+            }
+        });
+    let resume_path = arg_val(args, "--resume").map(|s| abs_cli_path(&s));
+    let initial_resume = match resume_path.as_deref() {
+        Some(rp) => load_resume_state(rp)?,
+        None => BatchResumeState::default(),
+    };
+    let resume_state = Arc::new(std::sync::Mutex::new(initial_resume));
+
+    let mut base_args = json!({
+        "audio_only": has(args, "--audio"),
+        "record_live": false,
+        "force": force,
+    });
+    for (flag, key) in [("--format", "format"), ("--resolution", "resolution"), ("--preset", "preset"), ("--items", "items")] {
+        if let Some(v) = arg_val(args, flag) {
+            base_args[key] = json!(v);
+        }
+    }
+    if let Some(v) = &out_dir {
+        base_args["output_dir"] = json!(abs_cli_path(v));
+    }
+
+    let total = urls.len();
+    let backend = Arc::new(Auto { paths: paths()?, local: Default::default() });
+    let sem = Arc::new(tokio::sync::Semaphore::new(concurrency));
+    let print_lock = Arc::new(std::sync::Mutex::new(()));
+    let failed_urls = Arc::new(std::sync::Mutex::new(Vec::<(usize, String)>::new()));
+    let stats = Arc::new(std::sync::Mutex::new((0usize, 0usize, 0usize, 0usize))); // (ok, deduped, skipped, failed)
+
+    if !json_out {
+        eprintln!("开始批量下载：{total} 条链接（并发 {concurrency}，失败重试 {retries} 次）…");
+    }
+
+    let mut handles = Vec::with_capacity(total);
+    for (idx, url) in urls.into_iter().enumerate() {
+        let index = idx + 1;
+        let canon = captae_core::detect::canonical(&url);
+        let already_done = !force && resume_state.lock().unwrap().completed.contains(&canon);
+        if already_done {
+            {
+                let mut st = stats.lock().unwrap();
+                st.2 += 1;
+            }
+            let _g = print_lock.lock().unwrap();
+            if json_out {
+                print_json(&json!({"event": "item", "index": index, "total": total, "url": url, "ok": true, "resumed_skip": true}));
+            } else {
+                eprintln!("[{index}/{total}] ↷ 断点跳过：{url}");
+            }
+            continue;
+        }
+
+        let sem = sem.clone();
+        let backend = backend.clone();
+        let base_args = base_args.clone();
+        let print_lock = print_lock.clone();
+        let failed_urls = failed_urls.clone();
+        let stats = stats.clone();
+        let resume_state = resume_state.clone();
+        let resume_path = resume_path.clone();
+        let task_url = url.clone();
+
+        let h = tokio::spawn(async move {
+            let _permit = sem.acquire_owned().await.expect("semaphore closed");
+            let t0 = Instant::now();
+            let mut last_res: Result<Value> = Err(anyhow::anyhow!("not started"));
+            for attempt in 0..=retries {
+                let mut a = base_args.clone();
+                a["url"] = json!(task_url);
+                let res = backend.call(captae_core::agent::CLI_CLIENT.into(), "download".into(), a).await;
+                match res {
+                    Ok(v) => {
+                        last_res = Ok(v);
+                        break;
+                    }
+                    Err(e) => {
+                        let code = errors::failure_in(&e).map(|f| f.code);
+                        let transient = matches!(code, Some(errors::ErrorCode::Network | errors::ErrorCode::RateLimited | errors::ErrorCode::Unknown));
+                        last_res = Err(e);
+                        if attempt < retries && transient {
+                            let base_ms = if code == Some(errors::ErrorCode::RateLimited) { 5000 } else { 1200 };
+                            tokio::time::sleep(std::time::Duration::from_millis(base_ms * (attempt as u64 + 1))).await;
+                            continue;
+                        }
+                        break;
+                    }
+                }
+            }
+            let ms = t0.elapsed().as_millis();
+            match last_res {
+                Ok(v) if v["status"] != "choose" && v["failed"].as_u64().unwrap_or(0) == 0 => {
+                    let deduped = v["deduped"].as_bool().unwrap_or(false);
+                    {
+                        let mut st = stats.lock().unwrap();
+                        st.0 += 1;
+                        if deduped {
+                            st.1 += 1;
+                        }
+                    }
+                    if let Some(rp) = &resume_path {
+                        let mut rs = resume_state.lock().unwrap();
+                        rs.completed.insert(canon);
+                        save_resume_state(rp, &rs);
+                    }
+                    let _g = print_lock.lock().unwrap();
+                    if json_out {
+                        print_json(&json!({
+                            "event": "item", "index": index, "total": total, "url": task_url,
+                            "ok": true, "deduped": deduped, "asset_id": v["asset_id"],
+                            "path": v["path"], "title": v["title"], "ms": ms
+                        }));
+                    } else {
+                        let tag = if deduped { "（已去重复用）" } else { "" };
+                        eprintln!("[{index}/{total}] ✓ {}{tag} ({:.1}s)", v["title"].as_str().unwrap_or(&task_url), ms as f64 / 1000.0);
+                    }
+                }
+                Ok(v) => {
+                    {
+                        stats.lock().unwrap().3 += 1;
+                        failed_urls.lock().unwrap().push((index, task_url.clone()));
+                    }
+                    let _g = print_lock.lock().unwrap();
+                    if json_out {
+                        print_json(&json!({"event": "item", "index": index, "total": total, "url": task_url, "ok": false, "ms": ms, "detail": v}));
+                    } else {
+                        eprintln!("[{index}/{total}] ✗ {task_url}（需选条目或部分失败）");
+                    }
+                }
+                Err(e) => {
+                    let err_v = captae_core::agent::error_json(&e);
+                    {
+                        stats.lock().unwrap().3 += 1;
+                        failed_urls.lock().unwrap().push((index, task_url.clone()));
+                    }
+                    let _g = print_lock.lock().unwrap();
+                    if json_out {
+                        print_json(&json!({"event": "item", "index": index, "total": total, "url": task_url, "ok": false, "ms": ms, "error": err_v}));
+                    } else {
+                        let msg = err_v["message"].as_str().unwrap_or("下载失败");
+                        eprintln!("[{index}/{total}] ✗ {task_url} — {msg}");
+                    }
+                }
+            }
+        });
+        handles.push((index, url, h));
+    }
+
+    for (index, url, h) in handles {
+        if let Err(je) = h.await {
+            stats.lock().unwrap().3 += 1;
+            failed_urls.lock().unwrap().push((index, url.clone()));
+            let _g = print_lock.lock().unwrap();
+            if json_out {
+                print_json(&json!({
+                    "event": "item", "index": index, "total": total, "url": url,
+                    "ok": false, "error": {"code": "unknown", "message": "下载任务异常中断", "raw": je.to_string()}
+                }));
+            } else {
+                eprintln!("[{index}/{total}] ✗ {url} — 下载任务异常中断");
+            }
+        }
+    }
+
+    let (ok_n, dedup_n, skip_n, fail_n) = *stats.lock().unwrap();
+    let mut failed_pairs = failed_urls.lock().unwrap().clone();
+    failed_pairs.sort_by_key(|(idx, _)| *idx);
+    let failed_list: Vec<String> = failed_pairs.into_iter().map(|(_, u)| u).collect();
+    let failed_file_written = if !failed_list.is_empty() {
+        if let Some(parent) = failed_out.parent() {
+            if !parent.as_os_str().is_empty() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+        }
+        let body = format!("{}\n", failed_list.join("\n"));
+        match std::fs::write(&failed_out, body) {
+            Ok(()) => Some(failed_out.display().to_string()),
+            Err(e) => {
+                eprintln!("警告：写入失败清单「{}」失败：{e}", failed_out.display());
+                None
+            }
+        }
+    } else {
+        // 全部成功时清理陈旧的 failed.txt，避免自动重试循环死循环重跑旧清单
+        if failed_out.is_file() {
+            let _ = std::fs::remove_file(&failed_out);
+        }
+        None
+    };
+
+    if json_out {
+        print_json(&json!({
+            "event": "summary",
+            "ok": fail_n == 0,
+            "partial": fail_n > 0 && (ok_n + skip_n) > 0,
+            "total": total,
+            "succeeded": ok_n,
+            "deduped": dedup_n,
+            "skipped": skip_n,
+            "failed": fail_n,
+            "failed_file": failed_file_written
+        }));
+    } else {
+        eprintln!("批量完成：总计 {total} · 成功 {ok_n}（去重复用 {dedup_n}）· 跳过 {skip_n} · 失败 {fail_n}");
+        if let Some(ff) = &failed_file_written {
+            eprintln!("失败链接已写入：{ff}");
+        }
+    }
+    Ok(if fail_n == 0 { OK } else { FAILED })
+}
+
 async fn download(args: &[String]) -> Result<i32> {
+    if has(args, "--from-file") {
+        let list_src = arg_val(args, "--from-file").ok_or_else(|| usage("--from-file 后面需要写清单文件路径，或写 - 从标准输入读取"))?;
+        return download_batch(args, list_src).await;
+    }
     let url = url_arg(args, &help_download())?;
     if has(args, "--sample") {
         let v = arg_val(args, "--sample").ok_or_else(|| usage(tr!("--sample 后面写要下多少 MB，比如 --sample 5")))?;
@@ -373,11 +758,14 @@ async fn download(args: &[String]) -> Result<i32> {
     }
     let json = has(args, "--json");
     let live = has(args, "--record-live");
-    let mut a = json!({"url": url, "audio_only": has(args, "--audio"), "record_live": live});
-    for (flag, key) in [("--format", "format"), ("--resolution", "resolution"), ("--preset", "preset"), ("--out", "output_dir"), ("--items", "items")] {
+    let mut a = json!({"url": url, "audio_only": has(args, "--audio"), "record_live": live, "force": has(args, "--force"), "precise": has(args, "--precise")});
+    for (flag, key) in [("--format", "format"), ("--resolution", "resolution"), ("--preset", "preset"), ("--items", "items"), ("--section", "section")] {
         if let Some(v) = arg_val(args, flag) {
             a[key] = json!(v);
         }
+    }
+    if let Some(v) = arg_val(args, "--out") {
+        a["output_dir"] = json!(abs_cli_path(&v));
     }
     let mut max: Option<f64> = None;
     // 最多录几分钟：不写就一直录到 Ctrl-C（命令行不套用给 AI 助手的 10 分钟默认值和 180 分钟上限，见 agent::live_limit）
@@ -710,11 +1098,16 @@ fn parse_cues_file(path: &std::path::Path) -> Result<Vec<captae_core::subtitle::
                 .and_then(Value::as_str)
                 .map(|x| x.trim().to_string())
                 .unwrap_or_default();
+            let opt_str = |k: &str| it.get(k).and_then(Value::as_str).map(|x| x.trim().to_string()).filter(|x| !x.is_empty());
             if !text.is_empty() {
                 out.push(captae_core::subtitle::Cue {
                     start: s0.max(0.0),
                     end: e0.max(s0.max(0.0)),
                     text,
+                    orig: opt_str("orig"),
+                    lang: opt_str("lang"),
+                    zh: opt_str("zh"),
+                    en: opt_str("en"),
                 });
             }
         }
@@ -783,6 +1176,29 @@ async fn cmd_subtitle(args: &[String]) -> Result<i32> {
     })?;
     let mut req = target_arg(target);
     let b = auto_backend()?;
+
+    if has(args, "--embed") || has(args, "--embed-in-place") {
+        let in_place = has(args, "--embed-in-place");
+        req["in_place"] = json!(in_place);
+        let r = b
+            .call(captae_core::agent::CLI_CLIENT.into(), "embed_subtitles".into(), req)
+            .await?;
+        if json_out {
+            print_json(&r);
+        } else {
+            let tracks = r["tracks"]
+                .as_array()
+                .map(|arr| arr.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join(" / "))
+                .unwrap_or_default();
+            println!(
+                "已无损封装多轨软字幕视频：{}（轨道：{}，{}）",
+                r["path"].as_str().unwrap_or(""),
+                tracks,
+                if in_place { "已原子更新原文件" } else { "另存一体视频" }
+            );
+        }
+        return Ok(OK);
+    }
 
     if let Some(ass_raw) = arg_val(args, "--ass") {
         let ass_p = abs_cli_path(&ass_raw);
@@ -1104,7 +1520,13 @@ async fn cmd_open(args: &[String]) -> Result<i32> {
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let Some(ref exe) = recorded_app else {
+        let desktop_exe = recorded_app.or_else(|| {
+            std::env::current_exe()
+                .ok()
+                .and_then(|e| e.parent().map(|d| d.join(if cfg!(windows) { "sdown-desktop.exe" } else { "sdown-desktop" })))
+                .filter(|p| p.is_file())
+        });
+        let Some(ref exe) = desktop_exe else {
             anyhow::bail!("sdown 桌面端当前未运行");
         };
         std::process::Command::new(exe).spawn()?;
@@ -1130,7 +1552,17 @@ async fn cmd_open(args: &[String]) -> Result<i32> {
 
 async fn run(args: &[String]) -> Result<i32> {
     let cmd = args.first().map(String::as_str).unwrap_or("help");
+    if args.iter().skip(1).any(|a| a == "--help" || a == "-h") {
+        if let Some(h) = subcommand_help(cmd) {
+            println!("{h}");
+            return Ok(OK);
+        }
+    }
     match cmd {
+        "--version" | "-V" | "version" => {
+            println!("{}", env!("CARGO_PKG_VERSION"));
+            Ok(OK)
+        }
         "mcp" => {
             let p = paths()?;
             p.ensure()?;
@@ -1138,7 +1570,10 @@ async fn run(args: &[String]) -> Result<i32> {
             let data = p.data.clone();
             let backend: Arc<dyn Backend> = if has(args, "--local") {
                 Arc::new(Local(local_core(p).await?))
-            } else if let Some(c) = Client::connect(&p.control()).await.filter(|_| has(args, "--remote")) {
+            } else if has(args, "--remote") {
+                let c = Client::connect(&p.control())
+                    .await
+                    .ok_or_else(|| anyhow::anyhow!("未检测到正在运行的 sdown 桌面端（已指定 --remote）"))?;
                 Arc::new(Remote(c, p))
             } else {
                 Arc::new(Auto { paths: p, local: Default::default() })
@@ -1315,11 +1750,16 @@ async fn run(args: &[String]) -> Result<i32> {
             Ok(OK)
         }
         "help" | "--help" | "-h" => {
+            if let Some(sub) = args.get(1).and_then(|s| subcommand_help(s.as_str())) {
+                println!("{sub}");
+                return Ok(OK);
+            }
             println!(
                 "sdown {}\n\n\
-  获取与素材库\n\
+  获取与批量队列\n\
     sdown probe <链接> [--json]\n\
-    sdown download <链接> [--audio] [--format F] [--resolution 1080p] [--preset 名字] [--out 目录] [--items 1,3|all] [--json]\n\
+    sdown download <链接> [--audio] [--format F] [--resolution 1080p] [--preset 名字] [--out 目录] [--items 1,3|all] [--force] [--json]\n\
+    sdown download --from-file <清单|-> [--concurrency 3] [--retry 1] [--failed-out failed.txt] [--resume state.json] [--json]\n\
     sdown download <链接> --record-live [--max-minutes N] [--json]   录直播（Ctrl-C 停止并保存）\n\
     sdown download <链接> --sample <MB> [--json]\n\
     sdown import <文件...> [--json]                                  导入本地音视频、图片或字幕\n\
@@ -1334,13 +1774,15 @@ async fn run(args: &[String]) -> Result<i32> {
     sdown acp [--inspect <agent_id>] [--json]                        查看本机 ACP 智能体与三模态路由\n\n\
   桌面联动、MCP 与系统运维\n\
     sdown open [downloads|capture|subscriptions|library|quotes|subtitles|studio|agent|extension] [--asset <id>]\n\
-    sdown mcp --stdio\n\
+    sdown mcp [--stdio] [--local|--remote]                           运行 MCP 服务端（19 项工具）\n\
     sdown native-host\n\
     sdown install-native-host [--extension-id ID]\n\
     sdown update [--force] [--json]\n\
     sdown engine [--health] [--json]\n\
-    sdown status [--json]\n\n\
-退出码：0 成功，1 失败，2 用法不对，3 要选条目（播放列表、多视频帖子）",
+    sdown status [--json]\n\
+    sdown --version                                                  输出当前版本号\n\n\
+查看任意子命令帮助：sdown <子命令> --help\n\
+退出码：0 成功 · 1 失败 · 2 用法或参数不对 · 3 需要选条目（播放列表、多视频帖子）",
                 env!("CARGO_PKG_VERSION")
             );
             Ok(OK)
@@ -1534,4 +1976,38 @@ async fn main() {
     captae_core::tools::kill_all();
     let _ = std::io::stdout().flush();
     std::process::exit(code);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_batch_urls_and_help() {
+        let raw = r#"
+# 注释行应跳过
+8.28 复制打开抖音 https://v.douyin.com/abc123/复制此链接，打开Dou音
+[demo](https://www.youtube.com/watch?v=dQw4w9WgXcQ)
+看看《https://weixin.qq.com/sph/AJsRnb3IKV》
+https://v.douyin.com/abc123/
+纯文本没有链接
+"#;
+        let urls = parse_batch_urls(raw);
+        assert_eq!(
+            urls,
+            vec![
+                "https://v.douyin.com/abc123/".to_string(),
+                "https://www.youtube.com/watch?v=dQw4w9WgXcQ".to_string(),
+                "https://weixin.qq.com/sph/AJsRnb3IKV".to_string(),
+            ]
+        );
+        // flags before URL should parse cleanly
+        let got = url_arg(&["probe".into(), "--json".into(), "https://weixin.qq.com/sph/AJsRnb3IKV".into()], "help").unwrap();
+        assert_eq!(got, "https://weixin.qq.com/sph/AJsRnb3IKV");
+        let mcp_help = subcommand_help("mcp").expect("mcp help");
+        assert!(mcp_help.len() > 100, "mcp help too short: {}", mcp_help.len());
+        assert!(mcp_help.contains("share_video"));
+        assert!(subcommand_help("download").unwrap().contains("--from-file"));
+        assert!(subcommand_help("probe").is_some());
+    }
 }

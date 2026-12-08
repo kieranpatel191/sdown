@@ -20,7 +20,9 @@ use tauri::{Emitter, Manager, State};
 mod acp_cmds;
 mod agent_cmds;
 mod ai_cmds;
+mod app_update;
 mod asset_scope;
+mod category_cmds;
 mod clip_ask;
 mod ext_cmds;
 mod login;
@@ -65,6 +67,7 @@ fn boot(app: State<App>) -> R<Value> {
     let c = &app.core;
     let tools: Vec<Value> = captae_core::agent::TOOLS.iter().map(|t| json!({"name": captae_core::agent::display_name(t.name), "label": t.label})).collect();
     let sniffed: Vec<Value> = c.sniffed().into_iter().map(|s| serde_json::to_value(s).unwrap()).collect();
+    let (categories, uncategorized) = c.lib.categories().map_err(e)?;
     Ok(json!({
         // 界面语言：settings.language 为空（跟随系统）时用 systemLang；lang 是现在实际用的（i18n.rs）
         "systemLang": captae_core::i18n::system().code(),
@@ -74,6 +77,8 @@ fn boot(app: State<App>) -> R<Value> {
         "sniffed": sniffed,
         "presets": c.presets(),
         "libraryCount": c.lib.count().map_err(e)?,
+        "categories": categories,
+        "uncategorized": uncategorized,
         "tools": tools,
         "calls": c.lib.calls(100).map_err(e)?,
         "mcpCommand": mcp_command(),
@@ -84,6 +89,13 @@ fn boot(app: State<App>) -> R<Value> {
 #[tauri::command]
 fn set_settings(handle: tauri::AppHandle, app: State<App>, patch: Value) -> R<Settings> {
     let s = app.core.patch_settings(&patch).map_err(e)?;
+    if patch.get("subtitleAutoMode").is_some()
+        || patch.get("subtitleTranslateEngine").is_some()
+        || patch.get("localLlmModel").is_some()
+    {
+        let _ = app.core.lib.cache_clear_key("idle_bi_done");
+        let _ = app.core.lib.cache_clear_key("idle_bi_err");
+    }
     // 改了界面语言（patch_settings 里已经换好）：macOS 的菜单栏按新的语言重建
     #[cfg(target_os = "macos")]
     if patch.get("language").is_some() {
@@ -116,9 +128,11 @@ async fn install_whisper(st: State<'_, App>, model: Option<String>) -> R<Value> 
     core.run_task("setup", tr!("语音转文字"), None, |rep| async move {
         if ready {
             c2.fetch_whisper_model(&model, |p, note, eta| rep.progress(p, note, eta)).await?;
+            let _ = c2.lib.cache_clear_key("idle_idx_done");
             return Ok(json!({"model": model}));
         }
         let py = c2.install_whisper(&model, |p, note, eta| rep.progress(p, note, eta)).await?;
+        let _ = c2.lib.cache_clear_key("idle_idx_done");
         Ok(json!({"python": py, "model": model}))
     })
     .await
@@ -408,6 +422,81 @@ async fn task_subtitle(st: State<'_, App>, id: i64, opts: SubOpts, burn: bool) -
     Ok(r)
 }
 
+/// 查询内置离线翻译小模型（llama-server + GGUF 3 档）状态及当前是否已具备翻译能力。
+#[tauri::command]
+async fn local_llm_status(st: State<'_, App>) -> R<Value> {
+    let mut v = serde_json::to_value(captae_core::local_llm::status(&st.core).await).map_err(e)?;
+    v["translationReady"] = json!(captae_core::subtitle::translation_ready(&st.core));
+    Ok(v)
+}
+
+/// 一键下载内置离线翻译小模型（双镜像高速下载，完成后自动解锁历史视频的双语静默补齐）。
+#[tauri::command]
+async fn local_llm_download(st: State<'_, App>, model: String) -> R<Value> {
+    let core = st.core.clone();
+    let spec = captae_core::local_llm::spec_of(&model);
+    let id = spec.id.to_string();
+    let title = format!("下载本地翻译模型 · {}", spec.name);
+    let c2 = core.clone();
+    let id2 = id.clone();
+    core.run_task("setup", title, None, move |rep| async move {
+        let p = captae_core::local_llm::download_model(&c2, &id2, |pct, note, eta| rep.progress(pct, note, eta)).await?;
+        let _ = c2.patch_settings(&json!({ "localLlmModel": id2 }));
+        let _ = c2.lib.cache_clear_key("idle_bi_done");
+        let _ = c2.lib.cache_clear_key("idle_bi_err");
+        Ok(json!({ "model": id2, "path": p }))
+    })
+    .await
+    .map_err(e)
+}
+
+/// 删除已下载的本地离线翻译小模型并立即释放内存。
+#[tauri::command]
+async fn local_llm_delete(st: State<'_, App>, model: String) -> R<Value> {
+    let removed = captae_core::local_llm::delete_model(&st.core.paths.data, &model).await.map_err(e)?;
+    Ok(json!({ "removed": removed, "model": model }))
+}
+
+/// 手动卸载常驻内存的本地翻译引擎进程。
+#[tauri::command]
+async fn local_llm_unload() -> R<Value> {
+    captae_core::local_llm::unload().await;
+    Ok(json!({ "ok": true }))
+}
+
+/// 直接翻译素材库中已有的台词（绝不重跑 Whisper），支持 "auto" 智能双向中英或指定 "zh"/"en"。
+#[tauri::command]
+async fn task_translate_cues(st: State<'_, App>, id: i64, target: Option<String>) -> R<Value> {
+    let core = st.core.clone();
+    let (a, _) = asset_path(&core, id)?;
+    let tgt = target.unwrap_or_else(|| "auto".into());
+    let title = format!("翻译字幕 · {}", a.title);
+    let c2 = core.clone();
+    let tgt2 = tgt.clone();
+    core.run_task("subtitle", title, Some(id), move |rep| async move {
+        let cues = captae_core::subtitle::translate_existing_cues(&c2, id, &tgt2, |p| rep.pct(p)).await?;
+        Ok(json!({ "assetId": id, "count": cues.len(), "cues": cues }))
+    })
+    .await
+    .map_err(e)
+}
+
+/// 将素材库多轨字幕无损封装进 MP4/MKV 软字幕轨（`-c:v copy -c:a copy`，1-2 秒完成，零画质损失）。
+#[tauri::command]
+async fn task_embed_subtitles(st: State<'_, App>, id: i64, in_place: Option<bool>) -> R<Value> {
+    let core = st.core.clone();
+    let (a, _) = asset_path(&core, id)?;
+    let inplace = in_place.unwrap_or(false);
+    let title = format!("{} · {}", if inplace { "无损写入软字幕" } else { "无损封装一体视频" }, a.title);
+    let c2 = core.clone();
+    core.run_task("subtitle", title, Some(id), move |rep| async move {
+        let res = captae_core::subtitle::embed_into_video(&c2, id, inplace, |p| rep.pct(p)).await?;
+        Ok(json!(res))
+    })
+    .await
+    .map_err(e)
+}
+
 #[tauri::command]
 async fn task_trim(st: State<'_, App>, id: i64, opts: TrimOpts) -> R<Value> {
     let core = st.core.clone();
@@ -580,6 +669,7 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(move |app| {
             let paths = data_paths()?;
             let sidecar = std::env::current_exe().ok().and_then(|p| captae_core::tools::sidecar_dir_of(&p));
@@ -594,8 +684,11 @@ fn main() {
             app.manage(login::Login::default());
             login::prepare(app.handle());
             core.set_login_store(std::sync::Arc::new(login::DesktopStore(app.handle().clone())));
+            captae_core::login::set_handoff(std::sync::Arc::new(login::DesktopHandoff(app.handle().clone())));
             // 看不见的网页（抖音这种下载引擎读不了、网页自己拿得到的网站，见 page_reader.rs）
             captae_core::webpage::set_reader(std::sync::Arc::new(page_reader::Reader::new(app.handle().clone())));
+            // 冷启动静默对账 Cookie 存储 + 空闲临期无感保活（login.rs）
+            login::start_lifecycle_tasks(app.handle().clone(), core.clone());
             if !login::separate_store() {
                 tracing::info!("macOS 14 以下没有单独的网页数据存储：登录窗口用默认存储（和 Captae 界面共用）");
             }
@@ -651,12 +744,22 @@ fn main() {
             });
             // 后台静默台词索引器（空闲时自动提取字幕入库 FTS5）
             wow_cmds::start_idle_indexer(app.handle().clone(), core.clone());
-            // macOS 菜单栏微岛（速率指示与工作台快捷入口）
-            #[cfg(target_os = "macos")]
+            // 启动 25 秒后补齐尚未自动归类的素材（仅在已建分类且开启自动归类时运行）
+            {
+                let c_cat = core.clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_secs(25)).await;
+                    captae_core::categorize::sweep(&c_cat).await;
+                });
+            }
+            // macOS 菜单栏微岛 / Windows 系统托盘（速率指示与工作台快捷入口）
+            #[cfg(any(target_os = "macos", windows))]
             if let Err(err) = tray::init(app.handle(), core.clone()) {
-                tracing::warn!("菜单栏图标初始化失败：{err}");
+                tracing::warn!("系统托盘图标初始化失败：{err}");
             }
             app.manage(App { core });
+            // 启动应用内静默更新检查器（连接 sdown.sopc.club/updater/latest.json，并在刚升级后恢复挂起的下载任务）
+            app_update::init(app.handle(), &paths.data);
             // 被 kill（SIGTERM）、终端关掉（SIGHUP）、终端里按 Ctrl-C（SIGINT）时也和 ⌘Q 一样收拾再退出
             quit_on_signals(app.handle().clone());
             // --page library：页面还没加载，直接把地址换成 index.html#/library（单页应用按 # 选页面）
@@ -733,7 +836,7 @@ fn main() {
                 login::on_window_event(w, ev);
                 return;
             }
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             if let (tauri::WindowEvent::CloseRequested { api, .. }, "main") = (ev, w.label()) {
                 if !QUITTING.load(std::sync::atomic::Ordering::SeqCst)
                     && w.app_handle()
@@ -756,6 +859,7 @@ fn main() {
                 sniffer_browser::close(w.app_handle());
                 remote_cmds::shutdown(w.app_handle());
                 wx_proxy::shutdown();
+                captae_core::local_llm::kill_sync();
                 // 退出时还在下载、转换：把 yt-dlp、ffmpeg、aria2c 连同它们的子进程结束，不留在后台继续跑
                 captae_core::tools::kill_all();
             }
@@ -775,15 +879,23 @@ fn main() {
                 show_main(app);
             }
             if let tauri::RunEvent::Exit = ev {
-                if let Some(a) = app.try_state::<App>() {
-                    captae_core::api::clear(&a.core);
-                }
-                sniffer_browser::close(app);
-                remote_cmds::shutdown(app);
-                wx_proxy::shutdown();
-                captae_core::tools::kill_all();
+                cleanup_on_exit(app);
+                app_update::on_exit(app, QUITTING.load(std::sync::atomic::Ordering::SeqCst));
             }
         });
+}
+
+/// 统一退出清理：删掉 control.json、关停代理/服务、释放离线模型与全部外部工具子进程。
+/// 同时供 `RunEvent::Exit`、`force_quit` 与 Windows NSIS 自动更新的 `on_before_exit` 调用。
+pub(crate) fn cleanup_on_exit(app: &tauri::AppHandle) {
+    if let Some(a) = app.try_state::<App>() {
+        captae_core::api::clear(&a.core);
+    }
+    sniffer_browser::close(app);
+    remote_cmds::shutdown(app);
+    wx_proxy::shutdown();
+    captae_core::local_llm::kill_sync();
+    captae_core::tools::kill_all();
 }
 
 /// 已经开始退出了（收到过一个结束信号）
@@ -869,6 +981,7 @@ fn force_quit(app: &tauri::AppHandle) -> ! {
         captae_core::api::clear(&a.core);
     }
     wx_proxy::shutdown();
+    captae_core::local_llm::kill_sync();
     captae_core::tools::kill_all();
     std::process::exit(0);
 }
@@ -883,13 +996,15 @@ fn invoke_handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'stat
     let handler = typed(tauri::generate_handler![
             boot, set_settings, set_presets, preset_check, take_sniffed, library_count, add_job, job_action, set_variant, pause_all, resume_all,
             reveal, open_path, copy_text, read_clipboard, clip_ask::clip_check, media_server::media_src, choose_save_dir, save_dir_label, window_ctl, library_query, library_cues, library_tags,
-            task_convert, task_subtitle, task_trim, js_log, deps_status, open_url, install_whisper, extension_path, extension_install_help,
+            task_convert, task_subtitle, task_translate_cues, task_embed_subtitles, task_trim, js_log, deps_status, open_url, install_whisper,
+            local_llm_status, local_llm_download, local_llm_delete, local_llm_unload,
+            extension_path, extension_install_help,
             library_cmds::library_get, library_cmds::library_remove, library_cmds::library_trash, library_cmds::library_share,
             library_cmds::library_frames, library_cmds::library_waveform, library_cmds::subtitle_tracks, library_cmds::pick_audio_file,
             library_cmds::task_concat,
             agent_cmds::mcp_status, agent_cmds::agent_info, agent_cmds::mcp_config_plan, agent_cmds::mcp_config_write,
             agent_cmds::pick_folder, agent_cmds::export_skill, agent_cmds::preset_trial,
-            ai_cmds::ai_status, ai_cmds::ai_save_config, ai_cmds::ai_test_connection, ai_cmds::ai_ollama_pull,
+            ai_cmds::ai_status, ai_cmds::ai_save_config, ai_cmds::ai_test_connection, ai_cmds::ai_fetch_models, ai_cmds::ai_ollama_pull,
             ai_cmds::ai_get_analysis, ai_cmds::ai_analyze_highlights, ai_cmds::ai_analyze_cflim, ai_cmds::ai_export_cflim_md,
             ai_cmds::ai_run_hook_test,
             acp_cmds::acp_status, acp_cmds::acp_inspect_agent, acp_cmds::acp_save_routes,
@@ -899,8 +1014,15 @@ fn invoke_handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'stat
             acp_cmds::skills_delete_report, acp_cmds::skills_export_md,
             ext_cmds::extension_status, ext_cmds::extension_register, ext_cmds::extension_test,
             engine_status, engine_update, proxy_status, choose_entries,
+            app_update::app_update_status, app_update::app_update_check, app_update::app_update_download, app_update::app_update_restart,
+            category_cmds::library_categories, category_cmds::category_save, category_cmds::category_delete,
+            category_cmds::category_merge, category_cmds::category_reorder, category_cmds::asset_set_category,
+            category_cmds::categorize_estimate, category_cmds::categorize_propose, category_cmds::categorize_apply,
+            category_cmds::categorize_discard, category_cmds::categorize_rest, category_cmds::ai_tags_clear,
             login::login_open, login::login_close, login::login_sites, login::login_logout,
-            login::login_bar_state, login::login_done, login::login_cancel,
+            login::login_refresh_site,
+            login::yuanbao_status, login::yuanbao_save_cookie, login::yuanbao_clear_cookie,
+            login::login_bar_state, login::login_done, login::login_cancel, login::login_browser, login::login_show_extension,
             task_cmds::task_cancel,
             remote_cmds::remote_status, remote_cmds::remote_enable, remote_cmds::remote_pairing, remote_cmds::remote_revoke,
             wx_proxy::wx_proxy_status, wx_proxy::wx_proxy_start, wx_proxy::wx_proxy_stop,

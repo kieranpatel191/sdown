@@ -1,0 +1,218 @@
+/* 素材库「AI 自动归类」弹窗、管理分类弹窗、以及分类快捷条样式 */
+
+.org-body {
+  display: grid;
+  gap: 12px;
+  padding-bottom: 2px;
+}
+.org-wait {
+  min-height: 120px;
+}
+.org-body .cp-dlg-p {
+  margin: 0;
+}
+.org-kv {
+  grid-template-columns: fit-content(120px) minmax(0, 1fr);
+  column-gap: 20px;
+  row-gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  background: var(--well);
+  font-size: 13px;
+}
+.org-kv dd {
+  margin: 0;
+  color: var(--ink);
+  white-space: normal;
+  overflow: visible;
+}
+.org-kv dd small {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.org-kv .mono {
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.org-run {
+  padding: 18px 0 6px;
+  gap: 10px;
+}
+.org-run-note {
+  font-size: 13px;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.org-run-hint {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.org-list {
+  position: relative;
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: min(52vh, 440px);
+  overflow-y: auto;
+}
+.org-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 8px 8px 8px 10px;
+  border-radius: var(--r-md);
+  background: var(--well);
+}
+.org-main {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+.org-main small {
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--ink-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.org-fixed {
+  font-size: 13px;
+  font-weight: 560;
+  padding: 0 2px;
+}
+.org-name {
+  max-width: 220px;
+}
+.org-n {
+  flex: none;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.org-tag {
+  flex: none;
+  font-size: 11.5px;
+  color: var(--ink-3);
+  padding-right: 6px;
+}
+.org-more {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  background: transparent;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .org-more:hover {
+    background: var(--hover);
+  }
+}
+.org-add {
+  background: transparent;
+  padding-left: 0;
+}
+.org-none {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.org-covers {
+  flex: none;
+  display: flex;
+  width: 84px;
+}
+.org-covers > img,
+.org-covers > .ph {
+  flex: none;
+  width: 40px;
+  height: 28px;
+  border-radius: 6px;
+  object-fit: cover;
+  background: var(--line);
+  box-shadow: 0 0 0 1.5px var(--well);
+}
+.org-covers > * + * {
+  margin-left: -18px;
+}
+.org-err {
+  margin: 4px 0;
+}
+
+/* 素材库分类筛选条 */
+.lib-catbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 20px 10px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.lib-catbar::-webkit-scrollbar {
+  display: none;
+}
+.lib-catpill {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 99px;
+  border: 0;
+  background: var(--well);
+  color: var(--ink-2);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: default;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.lib-catpill .n {
+  font-size: 11px;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+.lib-catpill[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--bg);
+}
+.lib-catpill[aria-pressed="true"] .n {
+  color: inherit;
+  opacity: 0.72;
+}
+@media (hover: hover) and (pointer: fine) {
+  .lib-catpill:not([aria-pressed="true"]):hover {
+    background: var(--hover);
+    color: var(--ink);
+  }
+}
+.lib-catbar-end {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+/* 详情里的分类选择器与 AI 标签微弱区分 */
+.lib-tag[data-ai] {
+  color: var(--ink-2);
+}
+.lib-cat-dd {
+  margin: -5px 0;
+}
+.lib-cat-dd,
+.lib-cat-dt {
+  align-self: center;
+}
+.lib-cat-select {
+  max-width: 100%;
+}

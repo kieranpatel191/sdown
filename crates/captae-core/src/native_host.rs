@@ -1008,7 +1008,7 @@ impl Host {
             "hello" => {
                 let c = self.app().await;
                 if let (Some(c), false) = (&c, m["test"].as_bool().unwrap_or(false)) {
-                    let _ = c.hello(m["version"].as_str(), m["browser"].as_str(), self.browser).await;
+                    let _ = c.hello(m["version"].as_str(), m["browser"].as_str(), self.browser, &m["caps"]).await;
                 }
                 let s = Settings::load(&paths.settings());
                 // 界面语言：langSet 是设置里写的（空 = 跟随系统），lang 是实际用的。插件在 Captae 里选了语言时跟着它，跟随系统时用浏览器的界面语言
@@ -1040,6 +1040,10 @@ impl Host {
             "share" => {
                 let c = ensure_app(paths).await.ok_or_else(not_running)?;
                 c.share(m["opts"].clone()).await
+            }
+            "subs" => {
+                let c = ensure_app(paths).await.ok_or_else(not_running)?;
+                c.subs(m["opts"].clone()).await
             }
             // 打开窗口，可以带上要去的地方：{page} / {asset} / {job} / {paste}
             "open" => {
@@ -1104,6 +1108,14 @@ impl Host {
             "recopy" => {
                 let c = self.app().await.ok_or_else(not_running)?;
                 c.task_copy(m["task"].as_u64().unwrap_or(0)).await
+            }
+            "login-begin" => {
+                let c = self.app().await.ok_or_else(crate::login::handoff_gone)?;
+                c.login_begin(m["token"].as_str().unwrap_or_default()).await
+            }
+            "login-cookies" => {
+                let c = self.app().await.ok_or_else(crate::login::handoff_gone)?;
+                c.login_cookies(m["token"].as_str().unwrap_or_default(), &m["cookies"]).await
             }
             _ => bail!("unknown message type {ty}"),
         }

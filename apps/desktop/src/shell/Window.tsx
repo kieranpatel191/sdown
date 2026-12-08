@@ -28,6 +28,7 @@ import "@/parts/wow-overlays.css";
 import { SettingsDialog } from "@/dialogs/Settings";
 import { OnboardingHost } from "@/dialogs/Onboarding";
 import { getDialog, openDialog, subscribeDialog } from "./actions";
+import { AppUpdateHost } from "./AppUpdate";
 import { Sidebar, WindowDots } from "./Sidebar";
 import { TitleBar } from "./WindowControls";
 
@@ -273,8 +274,9 @@ export function Window() {
                   source,
                   language: null,
                   format: "srt",
-                  translate_to: translateTarget(),
+                  translate_to: "auto",
                   bilingual: true,
+                  write_file: false,
                 },
                 burn,
               });
@@ -352,6 +354,7 @@ export function Window() {
       <DropPortal />
       <SettingsDialog open={dialog === "settings"} onClose={() => openDialog(null)} />
       <OnboardingHost open={dialog === "onboarding"} onClose={() => openDialog(null)} />
+      <AppUpdateHost />
       <ToastLayer offset={dockBelow ? 204 : 24} />
     </>
   );

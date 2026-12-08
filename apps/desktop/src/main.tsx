@@ -4,7 +4,7 @@
 // 界面语言：快照里带着，词表加载好了才画第一屏；换语言时整个窗口按新语言重新挂一次（Root 的 key），
 // 弹窗开着与否、当前页面、任务这些都在组件外面（store、actions、地址栏），重挂不会丢。
 import { MotionConfig, MotionGlobalConfig } from "motion/react";
-import { StrictMode, useLayoutEffect, useRef } from "react";
+import { Component, StrictMode, useLayoutEffect, useRef, type ErrorInfo, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import "./theme.css";
 import { loadAndSetLang, parseLang, setCatalogs } from "./i18n";
@@ -46,6 +46,79 @@ async function start() {
   );
 }
 
+class AppErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
+  state: { error: Error | null } = { error: null };
+
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    const msg = `${error?.name || "Error"}: ${error?.message || String(error)}\n${info?.componentStack || ""}`.slice(0, 2000);
+    invoke("js_log", { level: "error", msg }).catch(() => undefined);
+    console.error("[sdown ErrorBoundary]", error, info);
+  }
+
+  render() {
+    if (this.state.error) {
+      return (
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            height: "100vh",
+            padding: 24,
+            gap: 12,
+            background: "var(--bg, #141416)",
+            color: "var(--ink, #f4f4f6)",
+            textAlign: "center",
+          }}
+        >
+          <div style={{ fontSize: 16, fontWeight: 600 }}>界面遇到意外异常，已自动拦截防止卡死</div>
+          <div style={{ fontSize: 12, opacity: 0.72, maxWidth: 460, wordBreak: "break-word" }}>
+            {this.state.error.message || "渲染异常"}
+          </div>
+          <div style={{ display: "flex", gap: 8, marginTop: 4 }}>
+            <button
+              type="button"
+              onClick={() => this.setState({ error: null })}
+              style={{
+                padding: "6px 14px",
+                borderRadius: 999,
+                border: "1px solid rgba(255,255,255,0.16)",
+                background: "transparent",
+                color: "inherit",
+                cursor: "pointer",
+                fontSize: 13,
+              }}
+            >
+              重试当前页
+            </button>
+            <button
+              type="button"
+              onClick={() => location.reload()}
+              style={{
+                padding: "6px 14px",
+                borderRadius: 999,
+                border: "none",
+                background: "#2d5bff",
+                color: "#fff",
+                cursor: "pointer",
+                fontSize: 13,
+              }}
+            >
+              重新加载界面
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 function Root() {
   const lang = useApp((s) => s.lang);
   const shown = useRef(lang);
@@ -69,7 +142,9 @@ function Root() {
   return (
     // 减少动效：Motion 只保留透明度，位移、缩放和布局动画都关掉（配方 1.7）
     <MotionConfig reducedMotion="user">
-      <Window key={lang} />
+      <AppErrorBoundary>
+        <Window key={lang} />
+      </AppErrorBoundary>
     </MotionConfig>
   );
 }

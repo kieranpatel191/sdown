@@ -31,6 +31,9 @@ export type Asset = {
   bytes: number;
   thumb?: string | null;
   tags: string[];
+  aiTags?: string[];
+  categoryId?: number | null;
+  categoryBy?: string;
   /** 入库时间（毫秒） */
   created_at: number;
   /** 转换、剪辑、拼接出来的新文件指向原素材 */
@@ -52,8 +55,16 @@ export type Asset = {
 /** 台词检索命中的一条时间戳（library_query 的 cueHits） */
 export type CueHit = { assetId: number; startS: number; endS: number; text: string };
 
-/** 单条字幕轨道条目（library_cues） */
-export type Cue = { start: number; end: number; text: string };
+/** 单条多轨字幕条目（library_cues：支持原声 / 中文 / 英文分轨） */
+export type Cue = {
+  start: number;
+  end: number;
+  text: string;
+  orig?: string | null;
+  lang?: string | null;
+  zh?: string | null;
+  en?: string | null;
+};
 
 /** library_query 的返回：这一页、符合筛选的总数、库里一共多少、筛选条要用的来源和标签（按数量排），以及搜索命中台词 */
 export type LibPage = {
@@ -80,8 +91,8 @@ export type NewFile = { path: string; assetId: number };
 /* ---------------- 筛选和查询 ---------------- */
 
 export type KindFilter = "" | "video" | "audio" | "image";
-export type Filters = { kind: KindFilter; site: string; days: 0 | 1 | 7 | 30; tag: string; q: string };
-export const NO_FILTERS: Filters = { kind: "", site: "", days: 0, tag: "", q: "" };
+export type Filters = { kind: KindFilter; site: string; days: 0 | 1 | 7 | 30; tag: string; q: string; categoryId: number | null };
+export const NO_FILTERS: Filters = { kind: "", site: "", days: 0, tag: "", q: "", categoryId: null };
 
 /** 一页多少条：和旧界面一样 60，往下滚到底附近再要下一页 */
 export const PAGE = 60;
@@ -93,6 +104,7 @@ export function queryOf(f: Filters, offset: number, limit: number): Record<strin
   if (f.site) q.site = f.site;
   if (f.days) q.days = f.days;
   if (f.tag) q.tags = [f.tag];
+  if (f.categoryId != null) q.categoryId = f.categoryId;
   const text = f.q.trim();
   if (text) q.q = text;
   return q;
@@ -100,7 +112,7 @@ export function queryOf(f: Filters, offset: number, limit: number): Record<strin
 
 /** 除了类型以外还筛了什么（类型在分段控件上已经看得见） */
 export const extraFilters = (f: Filters) => !!(f.site || f.days || f.tag);
-export const anyFilter = (f: Filters) => !!(f.kind || f.site || f.days || f.tag || f.q.trim());
+export const anyFilter = (f: Filters) => !!(f.kind || f.site || f.days || f.tag || f.categoryId != null || f.q.trim());
 
 /** 时间筛选的几档；label 是原文，显示时 t(label)。「今天」加了说明：lib/format.ts 的「今天」嵌在句子里（英文小写），这里是单独的选项 */
 export const DAYS: { v: Filters["days"]; label: Key }[] = [
@@ -130,7 +142,7 @@ const NO_MATCH: Record<KindFilter, Key> = {
 export function emptyText(all: number, f: Filters): { title: string; text: string; clear: boolean } {
   if (!all && !anyFilter(f)) return { title: t("素材库还是空的"), text: t("下载完成的视频、音乐和图片都会自动放进来"), clear: false };
   if (f.q.trim()) return { title: t("没有找到"), text: t("可以搜标题、简介、标签和字幕里的话，换个词试试"), clear: true };
-  return { title: t(NO_MATCH[f.kind] ?? NO_MATCH[""]), text: t("换个筛选条件试试"), clear: extraFilters(f) || !!f.kind };
+  return { title: t(NO_MATCH[f.kind] ?? NO_MATCH[""]), text: t("换个筛选条件试试"), clear: extraFilters(f) || !!f.kind || f.categoryId != null };
 }
 
 /* ---------------- 显示 ---------------- */

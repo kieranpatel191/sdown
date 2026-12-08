@@ -121,6 +121,8 @@ pub struct ExtSeen {
     pub at: i64,
     pub version: Option<String>,
     pub browser: Option<String>,
+    /// 插件声明支持的能力（如 `login`）
+    pub caps: Vec<String>,
 }
 
 /// 插件每分钟打一次招呼，两分钟内见过就算连着。
@@ -133,6 +135,14 @@ pub struct ExtStatus {
     pub last_seen: Option<i64>,
     pub version: Option<String>,
     pub browser: Option<String>,
+    pub caps: Vec<String>,
+}
+
+impl ExtStatus {
+    /// 这个插件是否支持「在浏览器里登录」
+    pub fn can_login(&self) -> bool {
+        self.browser.is_some() && self.caps.iter().any(|c| c == "login")
+    }
 }
 
 impl Tasks {
@@ -246,16 +256,16 @@ impl Core {
     }
 
     /// 插件打了招呼（宿主转来的 hello）。
-    pub fn note_extension(&self, version: Option<String>, browser: Option<String>) {
-        *self.tasks.ext.lock().unwrap() = Some(ExtSeen { at: crate::util::now_ms(), version, browser });
+    pub fn note_extension(&self, version: Option<String>, browser: Option<String>, caps: Vec<String>) {
+        *self.tasks.ext.lock().unwrap() = Some(ExtSeen { at: crate::util::now_ms(), version, browser, caps });
     }
 
     pub fn extension_status(&self) -> ExtStatus {
         let seen = self.tasks.ext.lock().unwrap().clone();
         let now = crate::util::now_ms();
         match seen {
-            Some(s) => ExtStatus { connected: now - s.at <= EXT_ALIVE_MS, last_seen: Some(s.at), version: s.version, browser: s.browser },
-            None => ExtStatus { connected: false, last_seen: None, version: None, browser: None },
+            Some(s) => ExtStatus { connected: now - s.at <= EXT_ALIVE_MS, last_seen: Some(s.at), version: s.version, browser: s.browser, caps: s.caps },
+            None => ExtStatus { connected: false, last_seen: None, version: None, browser: None, caps: vec![] },
         }
     }
 
@@ -417,10 +427,12 @@ mod tests {
         let core = core(dir.path()).await;
         let s = core.extension_status();
         assert!(!s.connected && s.last_seen.is_none());
-        core.note_extension(Some("0.2.0".into()), Some("chrome".into()));
+        core.note_extension(Some("0.2.0".into()), Some("chrome".into()), vec![]);
         let s = core.extension_status();
-        assert!(s.connected);
+        assert!(s.connected && !s.can_login());
         assert_eq!(s.version.as_deref(), Some("0.2.0"));
+        core.note_extension(Some("0.4.0".into()), Some("chrome".into()), vec!["login".into()]);
+        assert!(core.extension_status().can_login());
         // 太久没打招呼就算断开
         core.tasks.ext.lock().unwrap().as_mut().unwrap().at -= EXT_ALIVE_MS + 1;
         assert!(!core.extension_status().connected);

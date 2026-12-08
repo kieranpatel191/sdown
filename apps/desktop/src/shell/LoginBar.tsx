@@ -21,6 +21,9 @@ declare global {
 /** 工具条中间那句话（等着的任务数 n 拼在整句里，不分开翻译） */
 export function barMessage(s: LoginBarState): string {
   const n = s.waiting;
+  const b = s.browser;
+  if (b?.state === "waiting") return s.auto ? `在 ${b.name} 里登录好会自动带回来` : `在 ${b.name} 里登录好以后，回到这里点「完成」`;
+  if (b?.state === "noext") return "浏览器里的 sdown 插件没有连上";
   if (s.kind === "verify") return n > 0 ? t("完成验证后点「完成」，会接着下载{n}个任务", { n }) : t("完成验证后点「完成」");
   if (s.auto) return n > 0 ? t("登录好会自动接着下载{n}个任务", { n }) : t("登录好这个窗口会自己关上");
   return n > 0 ? t("登录好以后点「完成」，会接着下载{n}个任务", { n }) : t("登录好以后点「完成」");
@@ -31,6 +34,9 @@ export function barMessage(s: LoginBarState): string {
 export function footNote(s: LoginBarState): string {
   if (s.kind === "verify") return t("验证在{site}自己的网页里完成，sdown 不会替你点。验证结果只留在这台电脑上，在「设置 › 已登录的网站」里可以清除。", { site: tAny(s.name) });
   const who = /(^|\.)google\.com$/.test(s.host) ? "Google" : tAny(s.name);
+  const b = s.browser;
+  if (b?.state === "waiting") return `已经在 ${b.name} 里打开登录页，通行密钥和存好的密码都能用。登录状态只交给这台电脑上的 sdown。`;
+  if (b?.state === "ready") return `要用通行密钥或浏览器里存的密码，点「在浏览器里登录」。账号密码直接交给 ${who}，sdown 看不到。`;
   return t("账号密码直接交给{site}，sdown 看不到。登录状态只留在这台电脑上，在「设置 › 已登录的网站」里随时可以退出。", { site: who });
 }
 
@@ -50,6 +56,8 @@ export function LoginBar() {
     };
   }, []);
   const cancel = () => invoke("login_cancel").catch(() => undefined);
+  const inBrowser = (on: boolean) => invoke("login_browser", { on }).catch(() => undefined);
+  const showExtension = () => invoke("login_show_extension").catch(() => undefined);
   const done = () => {
     setBusy(true);
     invoke("login_done").catch(() => setBusy(false));
@@ -72,6 +80,15 @@ export function LoginBar() {
         </span>
         <span className="msg">{barMessage(s)}</span>
         <div className="end">
+          {s.browser?.state === "waiting" ? (
+            <Button variant="ghost" size="sm" onClick={() => inBrowser(false)}>
+              回到这里登录
+            </Button>
+          ) : s.browser ? (
+            <Button variant="ghost" size="sm" onClick={() => inBrowser(true)}>
+              在浏览器里登录
+            </Button>
+          ) : null}
           <Button variant="ghost" size="sm" onClick={cancel}>
             {t("取消")}
           </Button>
@@ -81,7 +98,17 @@ export function LoginBar() {
         </div>
       </div>
       <div className="cp-loginfoot">
-        <span>{footNote(s)}</span>
+        {s.browser?.state === "noext" ? (
+          <span>
+            在「
+            <button className="cp-link" onClick={showExtension}>
+              浏览器插件
+            </button>
+            」页里装好插件、确认它开着，再点一次「在浏览器里登录」。
+          </span>
+        ) : (
+          <span>{footNote(s)}</span>
+        )}
       </div>
     </div>
   );

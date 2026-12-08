@@ -188,12 +188,13 @@ pub fn probe_info(h: &Head) -> MediaInfo {
     }
 }
 
-pub async fn download(ctx: &Ctx, url: &str, out_dir: &Path, name: &str) -> Result<Output> {
+/// `own`：保存位置里的这个文件是不是这个任务自己上次下到一半的（暂停/重启恢复），只有自己的半截才原地续传，避免同名并发任务写坏同一文件。
+pub async fn download(ctx: &Ctx, url: &str, out_dir: &Path, name: &str, own: bool) -> Result<Output> {
     let req = ctx.h.snapshot().req;
     let threads = req.threads.unwrap_or(ctx.settings.threads);
     let target: PathBuf = out_dir.join(name);
-    // 已经下完的同名文件：aria2 不覆盖，这里换个名字
-    let target = if target.exists() && !out_dir.join(format!("{name}.aria2")).exists() { crate::util::unique_path(target) } else { target };
+    let resume = own && target.exists() && out_dir.join(format!("{name}.aria2")).exists();
+    let target = if target.exists() && !resume { crate::util::unique_path(target) } else { target };
     let final_name = target.file_name().unwrap().to_string_lossy().to_string();
     // 任务上记的是实际写的文件（换过名字时不是同名的旧文件），取消、失败时删的才是这个任务自己的。
     // 马上存进 queue.json：下载中退出、重新打开以后，继续时接着下、取消时知道删哪个
