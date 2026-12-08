@@ -1717,11 +1717,15 @@ pub async fn run_post_hook(
     let file_str = file.display().to_string();
     let expanded = substitute_hook_vars(tpl, &file_str, title, url);
 
-    let mut cmd = if cfg!(windows) {
-        let mut c = tokio::process::Command::new("cmd");
-        c.args(["/C", &expanded]);
-        c
-    } else {
+    #[cfg(windows)]
+    let mut cmd = {
+        use std::os::windows::process::CommandExt;
+        let mut sc = std::process::Command::new("cmd");
+        sc.arg("/S").arg("/C").raw_arg(format!("\"{expanded}\""));
+        tokio::process::Command::from(sc)
+    };
+    #[cfg(not(windows))]
+    let mut cmd = {
         let mut c = tokio::process::Command::new("/bin/sh");
         c.args(["-c", &expanded]);
         c
