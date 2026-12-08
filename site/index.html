@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-release="0.4.0">
+<html lang="zh-CN" data-release="0.4.1">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -557,7 +557,7 @@ details.tech-drawer[open] summary::after{content:"− 收起技术清单"}
     <a class="brand" href="#film-hero">
       <img src="assets/sdown-icon-128.png?v=031-b1" width="28" height="28" alt="sdown">
       <span>sdown</span>
-      <small class="tnum">v0.4.0</small>
+      <small class="tnum">v0.4.1</small>
     </a>
     <nav aria-label="主导航">
       <a href="#film-hero">宣传片</a>
@@ -579,7 +579,7 @@ details.tech-drawer[open] summary::after{content:"− 收起技术清单"}
   <div class="fh-wrap">
     <div class="fh-head">
       <div class="fh-head-l">
-        <span class="mono fh-kicker"><i></i>SDOWN V0.4.0 · 30 秒产品发布片</span>
+        <span class="mono fh-kicker"><i></i>SDOWN V0.4.1 · 30 秒产品发布片</span>
         <div class="fh-title">把全世界都 down 下来<span>— 一条视频看懂全本地音视频工作台</span></div>
       </div>
       <div class="fh-head-r">
@@ -639,7 +639,7 @@ details.tech-drawer[open] summary::after{content:"− 收起技术清单"}
           </a>
           <a class="btn ghost" href="deck.html">看 10 页发布会 Deck →</a>
         </div>
-        <p class="hero-meta tnum">v0.4.0 · macOS Apple Silicon (已公证) &amp; Windows 10/11 x64 · 11 引擎 0 配置开箱即用</p>
+        <p class="hero-meta tnum">v0.4.1 · macOS Apple Silicon (已公证) &amp; Windows 10/11 x64 · 11 引擎 0 配置开箱即用</p>
       </div>
       <div class="hero-art" aria-label="sdown 五层本地流水线 3D 架构图">
         <canvas id="pkg3d"></canvas>
@@ -1084,7 +1084,7 @@ details.tech-drawer[open] summary::after{content:"− 收起技术清单"}
           <span class="news-bar-title"><i></i>RELEASE DISPATCH · 版本资讯与演进日志 <span id="news-live-date" style="color:var(--accent-ink);margin-left:6px"></span></span>
           <div class="stage-tabs" id="news-tabs" role="tablist" aria-label="按版本筛选资讯">
             <button class="stab on" data-ver="all">全部动态</button>
-            <button class="stab" data-ver="v04">v0.4.0 架构跃升</button>
+            <button class="stab" data-ver="v04">v0.4.x 架构跃升与精修</button>
             <button class="stab" data-ver="v034">v0.3.3–0.3.4 离线字幕与封装</button>
             <button class="stab" data-ver="v030">v0.3.0–0.3.2 底座与拉片</button>
           </div>
@@ -1092,7 +1092,24 @@ details.tech-drawer[open] summary::after{content:"− 收起技术清单"}
         <div class="news-list" id="news-list">
           <article class="news-row" data-group="v04">
             <div class="news-ver">
-              <span class="vtag latest">v0.4.0 · LATEST</span>
+              <span class="vtag latest">v0.4.1 · LATEST</span>
+              <time class="tnum" id="v041-date">2026-12-08</time>
+              <span class="vkind">双端插件安装精修版</span>
+            </div>
+            <div class="news-body">
+              <h4>Windows 浏览器插件零障碍安装与 Native Messaging 连接测试彻底修复</h4>
+              <p>针对 Windows 内测反馈的扩展文件夹加载失败与「测试连接」报错，完成底层根因修复并新增双端桌面一键导出，v0.4.0 用户可在软件内直接一键升级。</p>
+              <ul class="news-pts">
+                <li><b>彻底剥离 Windows <code>\\?\</code> 扩展路径前缀</b>：修复 <code>canonicalize()</code> 返回 <code>\\?\C:\Users\…</code> 导致 Chrome / Edge「加载已解压的扩展程序」对话框拒认路径的问题；文件定位失败时自动回退 <code>explorer.exe /select,</code>。</li>
+                <li><b>新增「复制到桌面文件夹」一键拖拽安装</b>：避开 Windows 隐藏的 <code>AppData\Local</code> 目录，一键将完整插件导出到桌面 <code>sdown-extension</code> 并自动选中与复制路径，在扩展页开启开发者模式后直接拖入即可。</li>
+                <li><b>修复 Windows「测试连接」宿主握手与黑窗闪现</b>：向直连的 <code>sdown.exe</code> 正确传入 <code>native-host</code> 参数并启用 <code>CREATE_NO_WINDOW</code>；已纳入 Windows 真机 CI 双向协议握手回归验证。</li>
+              </ul>
+            </div>
+          </article>
+
+          <article class="news-row" data-group="v04">
+            <div class="news-ver">
+              <span class="vtag">v0.4.0</span>
               <time class="tnum" id="v040-date">2026-12-08</time>
               <span class="vkind">macOS + Win 双端正式版</span>
             </div>
@@ -1435,7 +1452,7 @@ details.tech-drawer[open] summary::after{content:"− 收起技术清单"}
           <button type="button" class="os-tab" data-os="win" role="tab" aria-selected="false">Windows 10 / 11 x64 <span class="os-ext">.exe</span></button>
         </div>
         <span class="mono" id="dl-platform-tag" style="color:var(--accent-ink)">MACOS · APPLE SILICON (M1 / M2 / M3 / M4)</span>
-        <h3>sdown 桌面端 <span class="tnum" id="dl-ver">v0.4.0</span></h3>
+        <h3>sdown 桌面端 <span class="tnum" id="dl-ver">v0.4.1</span></h3>
         <p id="dl-desc">已内置全部 11 大下载、转码、语音听写、离线翻译引擎与命令行工具。打开安装包拖进「应用程序」即可使用，不需要单独装 Python、Ollama 或 Homebrew。</p>
         <div class="dl-meta tnum" id="dl-meta">
           <span id="dl-size">183.8 MB</span>
@@ -1444,9 +1461,9 @@ details.tech-drawer[open] summary::after{content:"− 收起技术清单"}
           <span>AGPL-3.0 开源免费</span>
         </div>
         <div class="btns" style="margin-top:4px">
-          <a class="btn blue" id="dl-btn" href="/downloads/sdown-0.4.0-arm64.dmg">
+          <a class="btn blue" id="dl-btn" href="/downloads/sdown-0.4.1-arm64.dmg">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 19h16"/></svg>
-            下载 sdown-0.4.0-arm64.dmg
+            下载 sdown-0.4.1-arm64.dmg
           </a>
           <a class="btn line" href="/downloads/SHA256SUMS.txt">校验值 SHA256</a>
         </div>
@@ -1454,19 +1471,19 @@ details.tech-drawer[open] summary::after{content:"− 收起技术清单"}
           <b>Windows 安装说明：</b>当前为当前用户免管理员 NSIS 安装包（内置全部 11 大引擎，无需安装 Python / Ollama）；因未购买商用 Authenticode 证书，首次打开若弹出 Windows Defender SmartScreen 提示，点「<b>更多信息 → 仍要运行</b>」即可；后续版本走应用内 <code>minisign</code> 加密验签一键静默升级。
         </div>
         <div class="dl-alt">
-          另一平台直达：<a href="/downloads/sdown-0.4.0-arm64.dmg" id="dl-alt-mac">macOS (.dmg)</a> · <a href="/downloads/sdown_0.4.0_x64-setup.exe" id="dl-alt-win">Windows x64 (.exe)</a>
+          另一平台直达：<a href="/downloads/sdown-0.4.1-arm64.dmg" id="dl-alt-mac">macOS (.dmg)</a> · <a href="/downloads/sdown_0.4.1_x64-setup.exe" id="dl-alt-win">Windows x64 (.exe)</a>
         </div>
         <div class="dl-whatsnew">
-          <span class="wn-hd">WHAT'S NEW IN v0.4.0 · 本次重磅更新</span>
+          <span class="wn-hd">WHAT'S NEW IN v0.4.1 · 本次重磅更新</span>
           <ul>
+            <li><b>浏览器插件 Windows 安装与连接测试彻底修复</b>：自动清理 Windows <code>\\?\</code> 路径前缀、新增「复制到桌面文件夹（<code>sdown-extension</code>）」支持直接拖拽进浏览器扩展页，并修复 Windows「测试连接」无黑窗与 Native Messaging 握手。</li>
             <li><b>macOS + Windows 10/11 x64 双端齐平</b>：11 大底层引擎全量内置，Windows 补齐 WebView2 浏览器登录回传、WinINet 视频号选择性代理、NVENC/AMF/QSV 硬压探针、Vulkan/CPU 本地模型自动回退与系统托盘。</li>
             <li><b>应用内一键更新推送（VPS 签名直连）</b>：自动检测 <code>sdown.sopc.club</code> 新版并完成 <code>minisign</code> 验签与后台下载，重启前自动挂起进行中任务、重启后无缝续传。</li>
             <li><b>「只下一段」区间直下 &amp; B 站 567 修复</b>：长视频支持起止时间按需截取（快切 / 精确帧），不污染整片去重；B 站自动分块传输告别 567 报错，压制字幕自动匹配系统中文字体。</li>
-            <li><b>浏览器登录回传 &amp; Apple 实况照片配对</b>：支持在常用浏览器完成通行密钥 / 密码管理器登录并回传站点 Cookie；小红书 / 抖音实况图自动注入 Apple UUID 生成真 Live Photo（<code>.jpg + .mov</code>）。</li>
-            <li><b>素材库 AI 自动归类（本机 ACP / 离线小模型 / 云端 API）</b>：零付费 API 密钥即可预览并一键归类 ≤8 大主题分类，严格保护用户手动归类与自建分类。</li>
+            <li><b>浏览器登录回传 &amp; Apple 实况照片 + AI 自动归类</b>：支持浏览器通行密钥登录后回传 Cookie、小红书/抖音实况图自动注入 Apple UUID，以及零付费密钥的素材库三层 AI 自动归类。</li>
           </ul>
         </div>
-        <div class="dl-sha tnum" id="dl-sha">SHA-256：a486f24450df842b360d0be4eca473ce2c0d32f1f633da1fd0b27eb56ef652bc</div>
+        <div class="dl-sha tnum" id="dl-sha">SHA-256：cfd8b30b9bc0024b206186112a59041a37a81398010bc53cee6424175929d263</div>
       </div>
 
       <div class="dl-card dark">
@@ -2155,16 +2172,16 @@ details.tech-drawer[open] summary::after{content:"− 收起技术清单"}
   const state = {
     os: /Windows/i.test(navigator.userAgent || '') ? 'win' : 'mac',
     rel: {
-      version: '0.4.0',
-      fileName: 'sdown-0.4.0-arm64.dmg',
-      downloadUrl: '/downloads/sdown-0.4.0-arm64.dmg',
+      version: '0.4.1',
+      fileName: 'sdown-0.4.1-arm64.dmg',
+      downloadUrl: '/downloads/sdown-0.4.1-arm64.dmg',
       sizeHuman: '183.8 MB',
-      sha256: 'a486f24450df842b360d0be4eca473ce2c0d32f1f633da1fd0b27eb56ef652bc',
+      sha256: 'cfd8b30b9bc0024b206186112a59041a37a81398010bc53cee6424175929d263',
       windows: {
-        fileName: 'sdown_0.4.0_x64-setup.exe',
-        downloadUrl: '/downloads/sdown_0.4.0_x64-setup.exe',
+        fileName: 'sdown_0.4.1_x64-setup.exe',
+        downloadUrl: '/downloads/sdown_0.4.1_x64-setup.exe',
         sizeHuman: '207.0 MB',
-        sha256: '383bbb5676c1a82eee109f1113b613f11ed12da8b0b844f73031fa35fe8332a4'
+        sha256: '09008af0de27ac289c424d141bc561656a4c5ed833fc23558381bac515badf27'
       }
     }
   };
@@ -2173,8 +2190,8 @@ details.tech-drawer[open] summary::after{content:"− 收起技术清单"}
     const isWin = state.os === 'win';
     const rel = state.rel;
     const win = rel.windows || {
-      fileName: `sdown_${rel.version || '0.4.0'}_x64-setup.exe`,
-      downloadUrl: `/downloads/sdown_${rel.version || '0.4.0'}_x64-setup.exe`,
+      fileName: `sdown_${rel.version || '0.4.1'}_x64-setup.exe`,
+      downloadUrl: `/downloads/sdown_${rel.version || '0.4.1'}_x64-setup.exe`,
       sizeHuman: '207.0 MB',
       sha256: ''
     };
@@ -2183,7 +2200,7 @@ details.tech-drawer[open] summary::after{content:"− 收起技术清单"}
       btn.classList.toggle('on', on);
       btn.setAttribute('aria-selected', on ? 'true' : 'false');
     });
-    document.getElementById('dl-ver').textContent = 'v' + (rel.version || '0.4.0');
+    document.getElementById('dl-ver').textContent = 'v' + (rel.version || '0.4.1');
     document.getElementById('dl-platform-tag').textContent = isWin
       ? 'WINDOWS 10 / 11 · 64-BIT X64 (NSIS)'
       : 'MACOS · APPLE SILICON (M1 / M2 / M3 / M4)';
@@ -2237,10 +2254,10 @@ details.tech-drawer[open] summary::after{content:"− 收起技术清单"}
     renderDownloadPlatform();
     if (rel.publishedAt) {
       const d = String(rel.publishedAt).slice(0, 10);
-      const el = document.getElementById('v040-date');
+      const el = document.getElementById('v041-date');
       if (el) el.textContent = d;
       const live = document.getElementById('news-live-date');
-      if (live) live.textContent = '· 线上同步 v' + (rel.version || '0.4.0') + ' (' + d + ')';
+      if (live) live.textContent = '· 线上同步 v' + (rel.version || '0.4.1') + ' (' + d + ')';
     }
   }).catch(() => {});
 })();

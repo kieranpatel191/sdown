@@ -1,6 +1,6 @@
 {
   "name": "sdown",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "channel": "stable",
   "platform": "macOS 13.0+ (Apple Silicon)",
   "arch": "arm64",
@@ -8,30 +8,30 @@
   "publisher": "Sky · SOPC",
   "domain": "sdown.sopc.club",
   "repoUrl": "https://github.com/kieranpatel191/sdown",
-  "fileName": "sdown-0.4.0-arm64.dmg",
-  "downloadUrl": "/downloads/sdown-0.4.0-arm64.dmg",
+  "fileName": "sdown-0.4.1-arm64.dmg",
+  "downloadUrl": "/downloads/sdown-0.4.1-arm64.dmg",
   "checksumsUrl": "/downloads/SHA256SUMS.txt",
   "deckUrl": "/deck.html",
-  "sizeBytes": 192740072,
+  "sizeBytes": 192771303,
   "sizeHuman": "183.8 MB",
-  "sha256": "a486f24450df842b360d0be4eca473ce2c0d32f1f633da1fd0b27eb56ef652bc",
-  "publishedAt": "2026-12-08T13:09:28Z",
+  "sha256": "cfd8b30b9bc0024b206186112a59041a37a81398010bc53cee6424175929d263",
+  "publishedAt": "2026-12-08T14:29:08Z",
   "highlights": [
-    "应用内一键更新推送（sdown.sopc.club/updater/latest.json + minisign 加密验签）：自动检测新版、后台静默下载、智能挂起/续传进行中任务，重启即完成无感升级",
+    "浏览器插件 Windows 安装与连接测试彻底修复：自动剥离 Windows \\\\?\\ 扩展路径前缀（浏览器「加载已解压的扩展程序」直接识别），新增「复制到桌面文件夹（sdown-extension）」一键拖拽安装，并修复桌面端「测试连接」无黑窗闪现与 Native Messaging 握手",
+    "应用内一键更新推送（sdown.sopc.club/updater/latest.json + minisign 加密验签）：macOS / Windows 双端自动检测新版、后台静默下载、智能挂起/续传进行中任务，重启即完成无感升级",
     "「只下一段」区间直下（支持快切 / 精确帧）：长视频按起止时间精准截取片段，不污染整条视频的去重库，桌面端 / CLI (--section) / MCP 全链路打通",
     "B 站 HTTP 567 彻底修复与下载健壮性三件套：自动切换分块传输、字幕压制自动匹配中文字体、aria2 同文件安全续传与真实磁盘体积校准",
     "在浏览器里登录安全回传 Cookie + 小红书/抖音图集 Apple Live Photos（.jpg + .mov 自动注入 Apple MakerNote / QuickTime UUID，拖入苹果照片直接动起来）",
-    "素材库 AI 自动归类（sdown 三层增强版）：预览确认、保护用户手动分类，无缝打通本机 ACP 智能体 / 云端 API / 内置离线 Metal 小模型，零付费密钥也能一键整理",
-    "浏览器插件全面升级（零 debugger 隐私入侵）：8 大主流视频站点原生动作栏按钮、直下字幕并自动联动 sdown 离线翻译、X 20 图拼接卡片与长文一键转 Markdown"
+    "素材库 AI 自动归类（sdown 三层增强版）：预览确认、保护用户手动分类，无缝打通本机 ACP 智能体 / 云端 API / 内置离线小模型，零付费密钥也能一键整理"
   ],
   "windows": {
     "platform": "Windows 10 / 11 (64-bit x64)",
     "arch": "x64",
     "installer": "NSIS",
-    "fileName": "sdown_0.4.0_x64-setup.exe",
-    "downloadUrl": "/downloads/sdown_0.4.0_x64-setup.exe",
-    "sizeBytes": 217038723,
+    "fileName": "sdown_0.4.1_x64-setup.exe",
+    "downloadUrl": "/downloads/sdown_0.4.1_x64-setup.exe",
+    "sizeBytes": 217087018,
     "sizeHuman": "207.0 MB",
-    "sha256": "383bbb5676c1a82eee109f1113b613f11ed12da8b0b844f73031fa35fe8332a4"
+    "sha256": "09008af0de27ac289c424d141bc561656a4c5ed833fc23558381bac515badf27"
   }
 }
