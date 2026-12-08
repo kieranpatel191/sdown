@@ -290,7 +290,7 @@ try {
       @{ n = 'ffprobe'; p = $fpExe; a = '-version' },
       @{ n = 'aria2c'; p = $a2Exe; a = '--version' },
       @{ n = 'N_m3u8DL-RE'; p = $reExe; a = '--version' },
-      @{ n = 'BBDown'; p = $bbExe; a = '--version' },
+      @{ n = 'BBDown'; p = $bbExe; a = '--help' },
       @{ n = 'gallery-dl'; p = $gdlExe; a = '--version' },
       @{ n = 'whisper-cli'; p = $whExe; a = '--help' },
       @{ n = 'llama-server'; p = $llExe; a = '--version' },

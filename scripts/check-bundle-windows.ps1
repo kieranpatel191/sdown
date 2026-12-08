@@ -116,7 +116,7 @@ try {
     Check-Tool 'ffprobe' (Join-Path $D 'ffprobe.exe') '-version' "version n$wantFfmpeg"
     Check-Tool 'aria2c' (Join-Path $D 'aria2c.exe') '--version' "aria2 version $wantAria2"
     Check-Tool 'N_m3u8DL-RE' (Join-Path $D 'N_m3u8DL-RE.exe') '--version' ''
-    Check-Tool 'BBDown' (Join-Path $D 'BBDown.exe') '--version' ''
+    Check-Tool 'BBDown' (Join-Path $D 'BBDown.exe') '--help' ''
     Check-Tool 'gallery-dl' (Join-Path $D 'gallery-dl.exe') '--version' $wantGalleryDl
     Check-Tool 'whisper-cli' (Join-Path $D 'whisper-cli\whisper-cli.exe') '--help' ''
     Check-Tool 'llama-server' (Join-Path $D 'llama-server\llama-server.exe') '--version' ''
