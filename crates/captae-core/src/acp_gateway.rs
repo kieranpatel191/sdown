@@ -2630,7 +2630,11 @@ pub fn open_terminal_login(core: &Core, agent_id: &str) -> Result<Value> {
 
     let bin_cmd = ag.bin_path.as_deref().unwrap_or(&ag.bin);
     let quoted_bin = if bin_cmd.contains(' ') {
-        format!("'{}'", bin_cmd.replace('\'', "'\\''"))
+        if cfg!(windows) {
+            format!("\"{}\"", bin_cmd)
+        } else {
+            format!("'{}'", bin_cmd.replace('\'', "'\\''"))
+        }
     } else {
         bin_cmd.to_string()
     };
@@ -2689,7 +2693,9 @@ pub fn open_terminal_login(core: &Core, agent_id: &str) -> Result<Value> {
     #[cfg(windows)]
     {
         let home = crate::util::home_dir();
-        let path_env = build_child_path_env(resolved.as_deref(), &home).to_string_lossy().to_string();
+        let path_env = build_child_path_env(ag.bin_path.as_deref().map(Path::new), &home)
+            .to_string_lossy()
+            .to_string();
         let script_path = std::env::temp_dir().join(format!("sdown-acp-login-{}.cmd", ag.id));
         let script = format!(
             "@echo off\r\nchcp 65001 >nul\r\nset \"PATH={}\"\r\necho ========================================\r\necho   sdown · 登录 {}\r\necho ========================================\r\necho.\r\n{}\r\necho.\r\necho 登录完成后请切回 sdown 点击「检测状态」。\r\npause\r\n",
